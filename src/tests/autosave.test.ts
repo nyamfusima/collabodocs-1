@@ -76,10 +76,11 @@ describe("document autosave", () => {
   it("retries a failed in-flight save once with keepalive when disposed", async () => {
     vi.useFakeTimers();
     const firstSave = deferred<void>();
-    const save = vi
-      .fn((_value: DocumentContent, _options: { keepalive: boolean }) => firstSave.promise)
-      .mockImplementationOnce((_value, _options) => firstSave.promise)
-      .mockImplementationOnce(() => Promise.resolve());
+    const saveRequests: Array<{ value: DocumentContent; keepalive: boolean }> = [];
+    const save = vi.fn((value: DocumentContent, options: { keepalive: boolean }) => {
+      saveRequests.push({ value, keepalive: options.keepalive });
+      return saveRequests.length === 1 ? firstSave.promise : Promise.resolve();
+    });
     const controller = createAutosaveController({
       initialContent: initial,
       save,
@@ -96,6 +97,6 @@ describe("document autosave", () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(save).toHaveBeenCalledTimes(2);
-    expect(save.mock.calls[1][1]).toEqual({ keepalive: true });
+    expect(saveRequests[1]).toEqual({ value: content("final"), keepalive: true });
   });
 });

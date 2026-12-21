@@ -9,7 +9,7 @@ import { getPublicEnv } from "@/lib/env";
 import { requestPasswordRecovery } from "@/lib/auth/password-recovery";
 import { createClient } from "@/lib/supabase/client";
 
-export function ForgotPasswordForm({ expired = false }: { expired?: boolean }) {
+export function ForgotPasswordForm({ configured, expired = false }: { configured: boolean; expired?: boolean }) {
   const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,6 +44,14 @@ export function ForgotPasswordForm({ expired = false }: { expired?: boolean }) {
             Enter your account email and we’ll send password reset instructions if an account is associated with it.
           </p>
 
+          {!configured && (
+            <div
+              role="alert"
+              className="mt-5 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
+            >
+              Add the public Supabase environment variables and restart the app.
+            </div>
+          )}
           {expired && (
             <div
               role="alert"
@@ -81,11 +89,11 @@ export function ForgotPasswordForm({ expired = false }: { expired?: boolean }) {
                   placeholder="you@example.com"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
-                  disabled={submitting}
+                  disabled={!configured || submitting}
                   required
                 />
               </div>
-              <Button type="submit" className="w-full" disabled={submitting}>
+              <Button type="submit" className="w-full" disabled={!configured || submitting}>
                 {submitting ? "Sending instructions..." : "Send reset link"}
               </Button>
             </form>
