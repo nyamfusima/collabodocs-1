@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TEMPLATE_IDS } from "@/lib/templates";
 import type { DocumentNode } from "@/types";
 
 export const documentIdSchema = z.uuid();
@@ -92,6 +93,8 @@ export const documentContentSchema = z
 export const createDocumentSchema = z.object({
   title: titleSchema.default("Untitled document"),
   content: documentContentSchema.optional(),
+  template: z.enum(TEMPLATE_IDS).optional(),
+  folderId: z.uuid().nullable().optional(),
 });
 
 export const updateDocumentSchema = z

@@ -28,6 +28,8 @@ src/lib/supabase                browser client, server client, proxy session ref
 src/lib/auth                    registration and password-recovery validation/workflows
 src/lib/editor                   serialized, debounced autosave controller
 src/lib/import                   bounded TXT/Markdown to Tiptap JSON conversion
+src/lib/export                   Markdown and print-friendly HTML serialization
+src/lib/realtime                 active collaborator presence parsing
 src/lib/{validations,permissions,utils}
 src/proxy.ts                    Next.js 16 proxy (formerly middleware)
 ```
@@ -48,20 +50,26 @@ Naive policies recurse: `documents` policies read `document_shares`, whose polic
 - Cross-table checks use `SECURITY DEFINER` functions in a non-exposed `private` schema (`is_document_owner`, `has_document_share`, `is_collaborator`). They read tables as the owner, bypassing RLS, and use `auth.uid()` internally.
 - `documents` policies check `owner_id` inline so `INSERT … RETURNING` works (a function would not see the row being inserted).
 - Column-level grants make `owner_id`, ids and timestamps non-writable by clients, so ownership cannot be reassigned or forged.
+- Enhancement tables use RLS; comments receive author and resolution identity through fixed-search-path database triggers. Clients cannot insert author fields or write `resolved_by`.
+- Comment and version schemas do not store collaborator email addresses. Presence labels are session metadata for display only and do not authorize any operation.
 
-| Action                    | Owner | Editor | Viewer |
-| ------------------------- | :---: | :----: | :----: |
-| Read document             |  yes  |  yes   |  yes   |
-| Update title/content      |  yes  |  yes   |   no   |
-| Delete document           |  yes  |   no   |   no   |
-| Grant/change/revoke share |  yes  |   no   |   no   |
+| Action                     | Owner | Editor | Commenter | Viewer |
+| -------------------------- | :---: | :----: | :-------: | :----: |
+| Read document              |  yes  |  yes   |    yes    |  yes   |
+| Update title/content       |  yes  |  yes   |    no     |   no   |
+| View/restore history       |  yes  |  yes   |    no     |   no   |
+| Add/reply/resolve comments |  yes  |  yes   |    yes    |   no   |
+| Delete own comment         |  yes  |  yes   |    yes    |   no   |
+| Manage folders             |  yes  |   no   |    no     |   no   |
+| Delete document            |  yes  |   no   |    no     |   no   |
+| Grant/change/revoke share  |  yes  |   no   |    no     |   no   |
 
 Owners cannot share a document with themselves, and `(document_id, shared_with_user_id)` is unique.
 
 ## Editor persistence
 
 - Tiptap serializes documents as JSON and stores them in `documents.content` (JSONB).
-- Owners and editors can change content; viewers receive a non-editable editor. The API resolves the caller's access from the verified session and share row, and RLS remains the database enforcement layer.
+- Owners and editors can change content; commenters and viewers receive a non-editable editor. The API resolves the caller's access from the verified session and share row, and RLS remains the database enforcement layer.
 - Content updates use the existing authenticated `PATCH /api/documents/[id]`; no privileged Supabase client is used.
 - Autosave waits one second after the latest edit, allows only one write in flight, then submits any newer content after that write completes. This ordering prevents stale requests from overwriting newer edits.
 - Pending content is flushed when the editor unmounts where feasible. Small same-origin requests use `keepalive`; larger payloads continue as normal requests during client-side navigation. A browser `beforeunload` warning protects pending edits during full page exits. Save confirmation appears only after the API confirms the write; errors remain visible and can be retried.
@@ -78,16 +86,35 @@ Owners cannot share a document with themselves, and `(document_id, shared_with_u
 
 ## Document sharing
 
-- `document_shares` relates a document to a profile by `document_id` and `shared_with_user_id`, with `viewer` or `editor` permission. A unique constraint prevents duplicate shares for the same document/user pair.
+- `document_shares` relates a document to a profile by `document_id` and `shared_with_user_id`, with `viewer`, `commenter`, or `editor` permission. A unique constraint prevents duplicate shares for the same document/user pair.
 - Authenticated APIs list collaborators, add by exact email, update permission, and revoke access. Every operation first verifies the target document is visible and owned by the caller; RLS independently enforces owner-only share writes.
 - `20261221123000_document_sharing_lookup.sql` adds `public.resolve_document_share_recipient`. It is `SECURITY DEFINER`, fixes `search_path`, checks `auth.uid()` is the document owner, returns at most one matching profile, and is executable only by `authenticated`. It does not expose `auth.users` or provide bulk enumeration.
 - Dashboard rows show the current user's role and, when RLS permits, the owner's profile name or email. The sharing dialog exposes current collaborators only to the owner.
 - The project owner confirmed the lookup migration was applied; this audit could not independently verify deployment. API tests mock Supabase and do not verify deployed PostgreSQL RLS.
 
+## Version history, comments, and presence
+
+- `20261221130000_saas_enhancements.sql` adds `document_versions` and `document_comments`, both protected by RLS and scoped to a document the caller can access. `20261221140000_collaboration_expansion.sql` extends comments with one-level replies and role-specific policies. Document deletion cascades to these records.
+- A database trigger captures the previous title/content for meaningful document updates, coalescing snapshots to at most one per five minutes. It records the authenticated author name and timestamp. History is readable by owners/editors; the security-definer restore function locks the document row, verifies owner/editor access, snapshots the overwritten state when needed, and restores atomically. No history pruning is configured.
+- Comment threads are document-level, not text-anchored, and replies are limited to one level. All document readers may list comments; owners/editors/commenters may create, reply, resolve, and reopen. Authors may delete their own comments, and owners may moderate any thread. A trigger assigns author/resolver identity from `auth.uid()` and the profile name; column grants prevent clients from supplying identities. No email address is stored in these enhancement tables.
+- Private `document-presence:<uuid>` Supabase Realtime channels authorize presence reads/writes only for authenticated document owners and share recipients. The browser sends 30-second heartbeats and filters entries older than 90 seconds. This is active-session presence only, not synchronized editing. Display labels are informational metadata and are never used by API or RLS authorization.
+- The expansion migration adds trigger-generated notifications for invitations, role changes, revocations, comments, and replies. The `notifications` table has recipient-only RLS; client insert is revoked, and clients may update only `read_at`. Realtime database-change notifications require the table to be in the `supabase_realtime` publication.
+- Folders are owner-only. Documents are moved with `move_document_to_folder`, a fixed-search-path security-definer function that verifies both document and folder ownership; folder deletion uses `ON DELETE SET NULL` so documents return to the root.
+- `search_documents` is `SECURITY INVOKER`; row-level document policies constrain results to documents the caller can access. It returns a bounded text snippet and at most 50 matches; the API requests 20 and suppresses folder IDs on shared documents.
+- Template selection builds validated Tiptap JSON and submits through the authenticated document-create route. Templates do not change document permissions.
+- Applying both migrations, enabling private Realtime presence, and enabling the `notifications` publication are deployment prerequisites. Migration, RLS, and Realtime behavior have not been tested against a live Supabase project.
+
+## Export
+
+- Markdown serialization preserves the supported Tiptap headings (levels 1–3), paragraphs, emphasis, inline code, safe HTTP(S)/mailto links, lists, blockquotes, code blocks, and horizontal rules. Unsupported link schemes are emitted as plain text.
+- PDF uses a generated, escaped semantic HTML print view and the browser's print dialog; users choose “Save as PDF.” It does not depend on a server-side PDF renderer and browser output may vary.
+- Export tests verify structure, escaping, safe links, and platform-safe filenames. They do not automate browser-specific PDF generation.
+
 ## Verification notes
 
 - The project owner reports manual checks with two separate accounts: both authenticated; a Viewer could access a shared document but could not edit or save; promoting the Viewer to Editor allowed editing and saving; edits persisted after refresh; and revoking access prevented further access. These checks were not independently repeated during this audit.
 - Automated API tests mock Supabase and are not live database or end-to-end RLS tests. No production deployment or production smoke test is claimed.
+- Collaboration tests mock API boundaries and inspect migration contracts; they do not execute SQL or verify live folder, comment, search, or notification policies.
 - Autosave persists document changes but does not provide realtime co-editing.
 
 ## Trade-offs

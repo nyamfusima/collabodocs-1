@@ -1,8 +1,9 @@
 import { AppError } from "@/lib/errors";
 import { requireUser } from "@/lib/supabase/auth";
+import { getTemplate } from "@/lib/templates";
 import { createDocumentSchema } from "@/lib/validations/documents";
 import { handleRouteError, jsonOk, readJsonBody } from "@/lib/utils/api";
-import type { DocumentListItem } from "@/types";
+import type { DocumentListItem, SharePermission } from "@/types";
 
 type DocumentListEntry = Omit<DocumentListItem, "owner">;
 
@@ -23,7 +24,7 @@ export async function GET(request: Request) {
 
     let query = supabase
       .from("documents")
-      .select("id,owner_id,title,created_at,updated_at")
+      .select("id,owner_id,title,folder_id,created_at,updated_at")
       .order("updated_at", { ascending: false });
 
     if (search) {
@@ -45,9 +46,7 @@ export async function GET(request: Request) {
       throw AppError.internal();
     }
 
-    const shareMap = new Map(
-      (shares ?? []).map((share) => [share.document_id, share.permission as "viewer" | "editor"]),
-    );
+    const shareMap = new Map((shares ?? []).map((share) => [share.document_id, share.permission as SharePermission]));
 
     const filteredItems: DocumentListEntry[] = (documents ?? [])
       .map((document) => {
@@ -63,6 +62,7 @@ export async function GET(request: Request) {
           id: document.id,
           owner_id: document.owner_id,
           title: document.title,
+          folder_id: owned ? document.folder_id : null,
           created_at: document.created_at,
           updated_at: document.updated_at,
           ownership_category: ownershipCategory,
@@ -96,7 +96,8 @@ export async function POST(request: Request) {
   try {
     const { supabase, user } = await requireUser();
     const input = createDocumentSchema.parse(await readJsonBody(request));
-    const content = input.content ?? { type: "doc", content: [] };
+    const template = getTemplate(input.template ?? "blank");
+    const content = input.content ?? template.build();
 
     const { data, error } = await supabase
       .from("documents")
@@ -111,6 +112,17 @@ export async function POST(request: Request) {
     if (error) {
       console.error("Document create failed", error);
       throw AppError.internal("Unable to create document");
+    }
+
+    if (input.folderId) {
+      const { error: moveError } = await supabase.rpc("move_document_to_folder", {
+        target_document_id: data.id,
+        target_folder_id: input.folderId,
+      });
+      if (moveError) {
+        console.error("New document folder assignment failed", moveError);
+        throw AppError.internal("Document was created, but could not be assigned to that folder");
+      }
     }
 
     return jsonOk({ document: { ...data, permission: "owner" as const } }, { status: 201 });

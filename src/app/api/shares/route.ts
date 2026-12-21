@@ -4,7 +4,7 @@ import { requireDocumentOwner } from "@/lib/shares/access";
 import { handleRouteError, jsonOk, readJsonBody } from "@/lib/utils/api";
 import { createShareSchema } from "@/lib/validations/shares";
 import { documentIdSchema } from "@/lib/validations/documents";
-import type { CollaboratorProfile, DocumentCollaborator } from "@/types";
+import type { CollaboratorProfile, DocumentCollaborator, SharePermission } from "@/types";
 
 export async function GET(request: Request) {
   try {
@@ -47,7 +47,7 @@ export async function GET(request: Request) {
         shared_with_user_id: share.shared_with_user_id,
         email: profile?.email ?? null,
         full_name: profile?.full_name ?? null,
-        permission: share.permission as "viewer" | "editor",
+        permission: share.permission as SharePermission,
         created_at: share.created_at,
       };
     });

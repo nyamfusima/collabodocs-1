@@ -202,6 +202,7 @@ export function ShareDialog({ document, onClose }: ShareDialogProps) {
               className="border-input bg-surface focus-visible:outline-ring h-9 rounded-md border px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-1"
             >
               <option value="viewer">Viewer</option>
+              <option value="commenter">Commenter</option>
               <option value="editor">Editor</option>
             </select>
             <Button type="submit" disabled={submitting || !email.trim()}>
@@ -209,7 +210,9 @@ export function ShareDialog({ document, onClose }: ShareDialogProps) {
               Share
             </Button>
           </div>
-          <p className="text-muted-foreground text-xs">They must have a CollabDocs account to receive access.</p>
+          <p className="text-muted-foreground text-xs">
+            They must have a CollabDocs account. They are notified in the app; email delivery is not configured.
+          </p>
         </form>
 
         {success && (
@@ -297,6 +300,7 @@ export function ShareDialog({ document, onClose }: ShareDialogProps) {
                         className="border-input bg-surface focus-visible:outline-ring h-8 rounded-md border px-2 text-xs focus-visible:outline-2 focus-visible:outline-offset-1"
                       >
                         <option value="viewer">Viewer</option>
+                        <option value="commenter">Commenter</option>
                         <option value="editor">Editor</option>
                       </select>
                       <Button

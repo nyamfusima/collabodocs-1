@@ -1,4 +1,4 @@
-export type SharePermission = "viewer" | "editor";
+export type SharePermission = "viewer" | "commenter" | "editor";
 
 export type DocumentRole = "owner" | SharePermission;
 
@@ -34,6 +34,7 @@ export type DocumentOwnershipCategory = "owned" | "shared";
 export type CollaboratorProfile = Pick<Profile, "id" | "email" | "full_name">;
 
 export type DocumentListItem = Pick<Document, "id" | "owner_id" | "title" | "created_at" | "updated_at"> & {
+  folder_id: string | null;
   ownership_category: DocumentOwnershipCategory;
   permission: "owner" | SharePermission;
   owner: CollaboratorProfile | null;
@@ -41,6 +42,28 @@ export type DocumentListItem = Pick<Document, "id" | "owner_id" | "title" | "cre
 
 export type DocumentDetail = Document & {
   permission: "owner" | SharePermission;
+};
+
+export type DocumentVersion = {
+  id: string;
+  document_id: string;
+  title: string;
+  content: DocumentContent;
+  author_id: string | null;
+  author_name: string;
+  created_at: string;
+};
+
+export type DocumentComment = {
+  id: string;
+  document_id: string;
+  author_id: string | null;
+  author_name: string;
+  body: string;
+  parent_id: string | null;
+  resolved_at: string | null;
+  resolved_by: string | null;
+  created_at: string;
 };
 
 export type DocumentShare = {
@@ -75,3 +98,36 @@ export type ApiErrorBody = {
     details?: unknown;
   };
 };
+
+export type Folder = {
+  id: string;
+  owner_id: string;
+  name: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type NotificationEventType =
+  "invitation_received" | "role_changed" | "access_revoked" | "comment_created" | "comment_reply";
+
+export type AppNotification = {
+  id: string;
+  event_type: NotificationEventType;
+  title: string;
+  body: string;
+  document_id: string | null;
+  actor_id: string | null;
+  read_at: string | null;
+  created_at: string;
+};
+
+export type SearchResult = {
+  id: string;
+  title: string;
+  snippet: string | null;
+  updated_at: string;
+  owned: boolean;
+  folder_id: string | null;
+};
+
+export type TemplateId = "blank" | "meeting-notes" | "project-proposal" | "business-report";

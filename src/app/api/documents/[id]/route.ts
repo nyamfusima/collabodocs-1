@@ -1,5 +1,6 @@
 import { AppError } from "@/lib/errors";
-import { canDeleteDocument, canEditDocument, resolveDocumentRole } from "@/lib/permissions";
+import { canDeleteDocument, canEditDocument } from "@/lib/permissions";
+import { loadAccessibleDocument, resolveDocumentAccess } from "@/lib/documents/access";
 import { requireUser } from "@/lib/supabase/auth";
 import { handleRouteError, jsonOk, readJsonBody } from "@/lib/utils/api";
 import { documentIdSchema, updateDocumentSchema } from "@/lib/validations/documents";
@@ -11,47 +12,6 @@ function parseDocumentId(value: string) {
   return result.data;
 }
 
-async function loadAccessibleDocument(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], id: string) {
-  const { data: document, error } = await supabase
-    .from("documents")
-    .select("id,owner_id,title,content,created_at,updated_at")
-    .eq("id", id)
-    .maybeSingle();
-
-  if (error) {
-    console.error("Document query failed", error);
-    throw AppError.internal();
-  }
-  return document;
-}
-
-async function resolveAccess(
-  supabase: Awaited<ReturnType<typeof requireUser>>["supabase"],
-  userId: string,
-  document: { id: string; owner_id: string },
-) {
-  let sharePermission: "viewer" | "editor" | null = null;
-  if (document.owner_id !== userId) {
-    const { data: share, error } = await supabase
-      .from("document_shares")
-      .select("permission")
-      .eq("document_id", document.id)
-      .eq("shared_with_user_id", userId)
-      .maybeSingle();
-    if (error) {
-      console.error("Document share query failed", error);
-      throw AppError.internal();
-    }
-    sharePermission = (share?.permission as "viewer" | "editor" | undefined) ?? null;
-  }
-
-  return resolveDocumentRole({
-    userId,
-    ownerId: document.owner_id,
-    sharePermission,
-  });
-}
-
 export async function GET(_request: Request, context: RouteContext<"/api/documents/[id]">) {
   try {
     const { supabase, user } = await requireUser();
@@ -60,7 +20,7 @@ export async function GET(_request: Request, context: RouteContext<"/api/documen
     const document = await loadAccessibleDocument(supabase, documentId);
     if (!document) throw AppError.notFound("Document not found");
 
-    const role = await resolveAccess(supabase, user.id, document);
+    const role = await resolveDocumentAccess(supabase, user.id, document);
     if (!role) throw AppError.notFound("Document not found");
 
     const detail: DocumentDetail = { ...document, permission: role };
@@ -78,7 +38,7 @@ export async function PATCH(request: Request, context: RouteContext<"/api/docume
     const document = await loadAccessibleDocument(supabase, documentId);
     if (!document) throw AppError.notFound("Document not found");
 
-    const role = await resolveAccess(supabase, user.id, document);
+    const role = await resolveDocumentAccess(supabase, user.id, document);
     if (!role) throw AppError.notFound("Document not found");
     if (!canEditDocument(role)) throw AppError.forbidden();
 
@@ -111,7 +71,7 @@ export async function DELETE(_request: Request, context: RouteContext<"/api/docu
     const document = await loadAccessibleDocument(supabase, documentId);
     if (!document) throw AppError.notFound("Document not found");
 
-    const role = await resolveAccess(supabase, user.id, document);
+    const role = await resolveDocumentAccess(supabase, user.id, document);
     if (!canDeleteDocument(role)) throw AppError.forbidden();
 
     const { error } = await supabase.from("documents").delete().eq("id", documentId);

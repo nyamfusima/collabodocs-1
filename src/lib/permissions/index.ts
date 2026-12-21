@@ -19,6 +19,10 @@ export function canEditDocument(role: DocumentRole | null): boolean {
   return role === "owner" || role === "editor";
 }
 
+export function canCommentOnDocument(role: DocumentRole | null): boolean {
+  return role === "owner" || role === "editor" || role === "commenter";
+}
+
 export function canDeleteDocument(role: DocumentRole | null): boolean {
   return role === "owner";
 }

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const sharePermissionSchema = z.enum(["viewer", "editor"]);
+export const sharePermissionSchema = z.enum(["viewer", "commenter", "editor"]);
 
 export const shareEmailSchema = z
   .string()

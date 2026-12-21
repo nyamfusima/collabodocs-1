@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { LoaderCircle, LogOut, Menu, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { NotificationCenter } from "@/components/layout/notification-center";
 import { createClient } from "@/lib/supabase/client";
 
 type HeaderProps = {
@@ -54,6 +55,7 @@ export function Header({ onOpenNav, navOpen, profile }: HeaderProps) {
         </Button>
 
         <div className="ml-auto flex items-center gap-3">
+          {profile?.email && <NotificationCenter />}
           <div className="hidden text-right leading-tight sm:block">
             <p className="text-sm font-medium">{profile?.email ? "Signed in" : "Guest"}</p>
             <p className="text-muted-foreground text-xs">{profile?.email ?? "Not signed in"}</p>

@@ -6,7 +6,11 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowDownUp,
   FileText,
+  Folder as FolderIcon,
+  FolderInput,
   FolderOpen,
+  FolderPlus,
+  LoaderCircle,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -19,10 +23,14 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { parseDocumentImport } from "@/lib/import/document-import";
-import type { DocumentListItem } from "@/types";
+import { DOCUMENT_TEMPLATES } from "@/lib/templates";
+import type { DocumentListItem, Folder, SearchResult, TemplateId } from "@/types";
 
 type Filter = "all" | "owned" | "shared";
 type Sort = "updated" | "title";
+type FolderDialog = { mode: "create" } | { mode: "rename"; folder: Folder } | { mode: "delete"; folder: Folder };
+
+const ROLE_LABELS = { owner: "Owner", editor: "Editor", commenter: "Commenter", viewer: "Viewer" } as const;
 
 function formatDate(value: string) {
   return new Intl.DateTimeFormat(undefined, {
@@ -66,37 +74,94 @@ export function DocumentDashboard({ initialFilter }: { initialFilter: Filter }) 
   const [saving, setSaving] = useState(false);
   const creationInFlight = useRef(false);
   const importInput = useRef<HTMLInputElement>(null);
+  const [folders, setFolders] = useState<Folder[]>([]);
+  const [folderError, setFolderError] = useState<string | null>(null);
+  const [activeFolder, setActiveFolder] = useState<string | null>(null);
+  const [folderDialog, setFolderDialog] = useState<FolderDialog | null>(null);
+  const [folderName, setFolderName] = useState("");
+  const [folderBusy, setFolderBusy] = useState(false);
+  const [moveDocument, setMoveDocument] = useState<DocumentListItem | null>(null);
+  const [moveTarget, setMoveTarget] = useState("");
+  const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
+  const [searchResults, setSearchResults] = useState<SearchResult[] | null>(null);
+  const [searching, setSearching] = useState(false);
 
   useEffect(() => {
-    const timeout = window.setTimeout(
-      async () => {
-        setLoading(true);
-        setError(null);
-        try {
-          const params = new URLSearchParams({ filter });
-          if (search.trim()) params.set("search", search.trim());
-          const response = await fetch(`/api/documents?${params.toString()}`, { cache: "no-store" });
-          const body = await response.json();
-          if (!response.ok) throw new Error(body.error?.message ?? "Unable to load documents");
-          setDocuments(body.data.documents);
-        } catch (loadError) {
-          setError(loadError instanceof Error ? loadError.message : "Unable to load documents");
-        } finally {
-          setLoading(false);
+    const controller = new AbortController();
+    async function loadFolders() {
+      try {
+        const response = await fetch("/api/folders", { cache: "no-store", signal: controller.signal });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error?.message ?? "Unable to load folders");
+        setFolders(body.data.folders);
+        setFolderError(null);
+      } catch (folderError) {
+        if (!controller.signal.aborted) {
+          setFolderError(folderError instanceof Error ? folderError.message : "Unable to load folders");
         }
-      },
-      search ? 250 : 0,
-    );
+      }
+    }
+    void loadFolders();
+    return () => controller.abort();
+  }, []);
+
+  // Debounced global search over titles and content, limited by Row Level Security on the server.
+  useEffect(() => {
+    const query = search.trim();
+    if (!query) return;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(async () => {
+      setSearching(true);
+      try {
+        const response = await fetch(`/api/search?q=${encodeURIComponent(query)}&filter=${filter}`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error?.message ?? "Unable to search documents");
+        setSearchResults(body.data.results);
+        setError(null);
+      } catch (searchError) {
+        if (controller.signal.aborted) return;
+        setSearchResults([]);
+        setError(searchError instanceof Error ? searchError.message : "Unable to search documents");
+      } finally {
+        if (!controller.signal.aborted) setSearching(false);
+      }
+    }, 300);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timeout);
+    };
+  }, [filter, search]);
+
+  useEffect(() => {
+    const timeout = window.setTimeout(async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const response = await fetch(`/api/documents?${new URLSearchParams({ filter }).toString()}`, {
+          cache: "no-store",
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error?.message ?? "Unable to load documents");
+        setDocuments(body.data.documents);
+      } catch (loadError) {
+        setError(loadError instanceof Error ? loadError.message : "Unable to load documents");
+      } finally {
+        setLoading(false);
+      }
+    }, 0);
 
     return () => window.clearTimeout(timeout);
-  }, [filter, search]);
+  }, [filter]);
 
   function changeFilter(nextFilter: Filter) {
     const params = nextFilter === "all" ? "" : `?filter=${nextFilter}`;
     router.replace(`/dashboard${params}`);
   }
 
-  async function createDocument() {
+  async function createDocument(template: TemplateId = "blank") {
     if (creationInFlight.current) return;
     creationInFlight.current = true;
     setCreating(true);
@@ -106,7 +171,11 @@ export function DocumentDashboard({ initialFilter }: { initialFilter: Filter }) 
       const response = await fetch("/api/documents", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify({
+          template,
+          title: DOCUMENT_TEMPLATES.find((item) => item.id === template)?.title,
+          ...(activeFolder ? { folderId: activeFolder } : {}),
+        }),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error?.message ?? "Unable to create document");
@@ -115,6 +184,72 @@ export function DocumentDashboard({ initialFilter }: { initialFilter: Filter }) 
       setError(createError instanceof Error ? createError.message : "Unable to create document");
       setCreating(false);
       creationInFlight.current = false;
+    }
+  }
+
+  async function submitFolderDialog() {
+    if (!folderDialog || folderBusy) return;
+    setFolderBusy(true);
+    setError(null);
+    try {
+      if (folderDialog.mode === "create" || folderDialog.mode === "rename") {
+        const isCreate = folderDialog.mode === "create";
+        const response = await fetch(isCreate ? "/api/folders" : `/api/folders/${folderDialog.folder.id}`, {
+          method: isCreate ? "POST" : "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: folderName }),
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error?.message ?? "Unable to save folder");
+        const saved: Folder = body.data.folder;
+        setFolders((current) =>
+          (isCreate ? [...current, saved] : current.map((item) => (item.id === saved.id ? saved : item))).sort((a, b) =>
+            a.name.localeCompare(b.name),
+          ),
+        );
+        setSuccess(isCreate ? "Folder created." : "Folder renamed.");
+      } else {
+        const response = await fetch(`/api/folders/${folderDialog.folder.id}`, { method: "DELETE" });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error?.message ?? "Unable to delete folder");
+        const deletedId = folderDialog.folder.id;
+        setFolders((current) => current.filter((item) => item.id !== deletedId));
+        setDocuments((current) =>
+          current.map((item) => (item.folder_id === deletedId ? { ...item, folder_id: null } : item)),
+        );
+        setActiveFolder((current) => (current === deletedId ? null : current));
+        setSuccess("Folder deleted. Its documents were moved to the root.");
+      }
+      setFolderDialog(null);
+    } catch (folderError) {
+      setError(folderError instanceof Error ? folderError.message : "Unable to update folder");
+    } finally {
+      setFolderBusy(false);
+    }
+  }
+
+  async function submitMove() {
+    if (!moveDocument || folderBusy) return;
+    setFolderBusy(true);
+    setError(null);
+    try {
+      const folderId = moveTarget || null;
+      const response = await fetch(`/api/documents/${moveDocument.id}/folder`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folderId }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error?.message ?? "Unable to move document");
+      setDocuments((current) =>
+        current.map((item) => (item.id === moveDocument.id ? { ...item, folder_id: folderId } : item)),
+      );
+      setSuccess("Document moved.");
+      setMoveDocument(null);
+    } catch (moveError) {
+      setError(moveError instanceof Error ? moveError.message : "Unable to move document");
+    } finally {
+      setFolderBusy(false);
     }
   }
 
@@ -207,7 +342,11 @@ export function DocumentDashboard({ initialFilter }: { initialFilter: Filter }) 
     return () => window.clearTimeout(timeout);
   }, [success]);
 
-  const sortedDocuments = [...documents].sort((a, b) =>
+  const visibleDocuments = activeFolder ? documents.filter((item) => item.folder_id === activeFolder) : documents;
+  const filteredSearchResults = (searchResults ?? []).filter(
+    (item) => filter === "all" || (filter === "owned" ? item.owned : !item.owned),
+  );
+  const sortedDocuments = [...visibleDocuments].sort((a, b) =>
     sort === "title"
       ? a.title.localeCompare(b.title)
       : new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
@@ -241,7 +380,7 @@ export function DocumentDashboard({ initialFilter }: { initialFilter: Filter }) 
             <Upload />
             {importing ? "Importing..." : "Import document"}
           </Button>
-          <Button type="button" onClick={createDocument} disabled={creating || importing}>
+          <Button type="button" onClick={() => setTemplatePickerOpen(true)} disabled={creating || importing}>
             <Plus />
             {creating ? "Creating..." : "New document"}
           </Button>
@@ -273,7 +412,10 @@ export function DocumentDashboard({ initialFilter }: { initialFilter: Filter }) 
           <Search className="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2" />
           <Input
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              setSearchResults(null);
+              setSearch(event.target.value);
+            }}
             placeholder="Search documents"
             aria-label="Search documents"
             className="pl-9"
@@ -316,7 +458,124 @@ export function DocumentDashboard({ initialFilter }: { initialFilter: Filter }) 
         </div>
       </div>
 
-      {loading ? (
+      {!search.trim() && (
+        <div className="mt-4 flex flex-wrap items-center gap-2" role="group" aria-label="Folders">
+          <button
+            type="button"
+            onClick={() => setActiveFolder(null)}
+            aria-pressed={activeFolder === null}
+            className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium ${
+              activeFolder === null ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <FolderOpen className="size-3.5" />
+            All folders
+          </button>
+          {folders.map((folder) => (
+            <button
+              key={folder.id}
+              type="button"
+              onClick={() => setActiveFolder(folder.id)}
+              aria-pressed={activeFolder === folder.id}
+              className={`inline-flex h-8 max-w-48 items-center gap-1.5 rounded-full border px-3 text-xs font-medium ${
+                activeFolder === folder.id
+                  ? "bg-accent text-accent-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <FolderIcon className="size-3.5 shrink-0" />
+              <span className="truncate">{folder.name}</span>
+            </button>
+          ))}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setFolderName("");
+              setFolderDialog({ mode: "create" });
+            }}
+          >
+            <FolderPlus />
+            New folder
+          </Button>
+          {activeFolder && folders.find((folder) => folder.id === activeFolder) && (
+            <span className="ml-auto flex gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  const folder = folders.find((item) => item.id === activeFolder);
+                  if (!folder) return;
+                  setFolderName(folder.name);
+                  setFolderDialog({ mode: "rename", folder });
+                }}
+              >
+                <Pencil />
+                Rename folder
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-red-600"
+                onClick={() => {
+                  const folder = folders.find((item) => item.id === activeFolder);
+                  if (folder) setFolderDialog({ mode: "delete", folder });
+                }}
+              >
+                <Trash2 />
+                Delete folder
+              </Button>
+            </span>
+          )}
+        </div>
+      )}
+      {folderError && (
+        <p role="alert" className="mt-2 text-sm text-red-700">
+          {folderError}
+        </p>
+      )}
+
+      {search.trim() ? (
+        <section className="bg-surface mt-6 overflow-hidden rounded-lg border" aria-label="Search results">
+          {searchResults === null ? (
+            <p role="status" className="text-muted-foreground flex items-center gap-2 px-4 py-8 text-sm">
+              <LoaderCircle className="size-4 animate-spin" />
+              Searching...
+            </p>
+          ) : filteredSearchResults.length === 0 ? (
+            <div className="px-6 py-14 text-center">
+              <h2 className="font-medium">No matching documents</h2>
+              <p className="text-muted-foreground mt-1 text-sm">
+                Try a different word. Titles and content of documents you can access are searched.
+              </p>
+            </div>
+          ) : (
+            <ul aria-busy={searching}>
+              {filteredSearchResults.map((result) => (
+                <li key={result.id} className="border-b last:border-b-0">
+                  <Link
+                    href={`/documents/${result.id}`}
+                    className="hover:bg-muted/60 focus-visible:outline-ring block px-4 py-3 focus-visible:outline-2"
+                  >
+                    <span className="flex items-center justify-between gap-3">
+                      <span className="truncate text-sm font-medium">{result.title}</span>
+                      <span className="text-muted-foreground shrink-0 text-xs">
+                        {result.owned ? "Owned" : "Shared"} · {formatModified(result.updated_at)}
+                      </span>
+                    </span>
+                    {result.snippet && (
+                      <span className="text-muted-foreground mt-1 block truncate text-xs">{result.snippet}</span>
+                    )}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : loading ? (
         <div className="bg-surface mt-6 overflow-hidden rounded-lg border" aria-label="Loading documents">
           {[0, 1, 2].map((item) => (
             <div key={item} className="flex h-16 items-center gap-3 border-b px-4 last:border-b-0">
@@ -328,17 +587,23 @@ export function DocumentDashboard({ initialFilter }: { initialFilter: Filter }) 
             </div>
           ))}
         </div>
-      ) : documents.length === 0 ? (
+      ) : sortedDocuments.length === 0 ? (
         <section className="mt-6 rounded-lg border border-dashed px-6 py-16 text-center">
           <span className="bg-accent text-accent-foreground mx-auto flex size-10 items-center justify-center rounded-full">
             {filter === "shared" ? <Users className="size-5" /> : <FolderOpen className="size-5" />}
           </span>
-          <h2 className="mt-4 font-medium">{search ? "No matching documents" : "No documents here"}</h2>
+          <h2 className="mt-4 font-medium">{activeFolder ? "No documents in this folder" : "No documents here"}</h2>
           <p className="text-muted-foreground mx-auto mt-1 max-w-sm text-sm">
-            {search ? "Try a different title or clear your search." : "Create a document to get started."}
+            {activeFolder ? "Move an owned document here or create a new one." : "Create a document to get started."}
           </p>
           {!search && (
-            <Button type="button" variant="outline" className="mt-5" onClick={createDocument} disabled={creating}>
+            <Button
+              type="button"
+              variant="outline"
+              className="mt-5"
+              onClick={() => setTemplatePickerOpen(true)}
+              disabled={creating}
+            >
               <Plus />
               New document
             </Button>
@@ -368,13 +633,13 @@ export function DocumentDashboard({ initialFilter }: { initialFilter: Filter }) 
                       {document.permission === "owner"
                         ? "Owner"
                         : `${document.owner?.full_name ?? document.owner?.email ?? "Shared document"} · ${
-                            document.permission === "editor" ? "Editor" : "Viewer"
+                            ROLE_LABELS[document.permission]
                           }`}
                     </span>
                   </span>
                 </Link>
                 <span className="text-muted-foreground hidden text-xs sm:block">
-                  {document.permission === "owner" ? "Owner" : document.permission === "editor" ? "Editor" : "Viewer"}
+                  {ROLE_LABELS[document.permission]}
                 </span>
                 <span className="text-muted-foreground hidden truncate text-xs sm:block">
                   {document.ownership_category === "owned"
@@ -398,7 +663,7 @@ export function DocumentDashboard({ initialFilter }: { initialFilter: Filter }) 
               </div>
 
               {openMenu === document.id && (
-                <div className="bg-surface absolute top-14 right-4 z-10 w-40 rounded-md border p-1 shadow-lg">
+                <div className="bg-surface absolute top-14 right-4 z-10 w-44 rounded-md border p-1 shadow-lg">
                   <Link
                     href={`/documents/${document.id}`}
                     className="hover:bg-muted flex h-9 items-center gap-2 rounded px-3 text-sm"
@@ -407,7 +672,7 @@ export function DocumentDashboard({ initialFilter }: { initialFilter: Filter }) 
                     <FileText />
                     Open
                   </Link>
-                  {document.permission !== "viewer" && (
+                  {(document.permission === "owner" || document.permission === "editor") && (
                     <button
                       type="button"
                       className="hover:bg-muted flex h-9 w-full items-center gap-2 rounded px-3 text-sm"
@@ -415,6 +680,20 @@ export function DocumentDashboard({ initialFilter }: { initialFilter: Filter }) 
                     >
                       <Pencil />
                       Rename
+                    </button>
+                  )}
+                  {document.permission === "owner" && (
+                    <button
+                      type="button"
+                      className="hover:bg-muted flex h-9 w-full items-center gap-2 rounded px-3 text-sm"
+                      onClick={() => {
+                        setMoveDocument(document);
+                        setMoveTarget(document.folder_id ?? "");
+                        setOpenMenu(null);
+                      }}
+                    >
+                      <FolderInput />
+                      Move to folder
                     </button>
                   )}
                   {document.permission === "owner" && (
@@ -434,6 +713,139 @@ export function DocumentDashboard({ initialFilter }: { initialFilter: Filter }) 
               )}
             </article>
           ))}
+        </div>
+      )}
+
+      {templatePickerOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" role="presentation">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="template-title"
+            className="bg-surface w-full max-w-xl rounded-lg border p-5 shadow-xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 id="template-title" className="font-semibold">
+                Choose a template
+              </h2>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => setTemplatePickerOpen(false)}
+                aria-label="Close"
+              >
+                <X />
+              </Button>
+            </div>
+            <ul className="mt-4 grid gap-2 sm:grid-cols-2">
+              {DOCUMENT_TEMPLATES.map((template) => (
+                <li key={template.id}>
+                  <button
+                    type="button"
+                    disabled={creating}
+                    onClick={() => void createDocument(template.id)}
+                    className="hover:bg-muted/60 focus-visible:outline-ring h-full w-full rounded-md border p-3 text-left focus-visible:outline-2 disabled:opacity-60"
+                  >
+                    <span className="block text-sm font-medium">{template.name}</span>
+                    <span className="text-muted-foreground mt-1 block text-xs">{template.description}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {creating && (
+              <p role="status" className="text-muted-foreground mt-3 flex items-center gap-2 text-xs">
+                <LoaderCircle className="size-3.5 animate-spin" />
+                Creating document...
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {folderDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" role="presentation">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="folder-dialog-title"
+            className="bg-surface w-full max-w-md rounded-lg border p-5 shadow-xl"
+          >
+            <h2 id="folder-dialog-title" className="font-semibold">
+              {folderDialog.mode === "create"
+                ? "New folder"
+                : folderDialog.mode === "rename"
+                  ? "Rename folder"
+                  : "Delete folder?"}
+            </h2>
+            {folderDialog.mode === "delete" ? (
+              <p className="text-muted-foreground mt-3 text-sm">
+                &quot;{folderDialog.folder.name}&quot; will be deleted. Its documents are kept and moved to the root.
+              </p>
+            ) : (
+              <Input
+                autoFocus
+                value={folderName}
+                maxLength={80}
+                aria-label="Folder name"
+                onChange={(event) => setFolderName(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") void submitFolderDialog();
+                }}
+                className="mt-4"
+              />
+            )}
+            <div className="mt-5 flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setFolderDialog(null)} disabled={folderBusy}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                onClick={() => void submitFolderDialog()}
+                disabled={folderBusy || (folderDialog.mode !== "delete" && !folderName.trim())}
+              >
+                {folderBusy && <LoaderCircle className="animate-spin" />}
+                {folderDialog.mode === "delete" ? "Delete folder" : "Save"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {moveDocument && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" role="presentation">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="move-title"
+            className="bg-surface w-full max-w-md rounded-lg border p-5 shadow-xl"
+          >
+            <h2 id="move-title" className="font-semibold">
+              Move &quot;{moveDocument.title}&quot;
+            </h2>
+            <select
+              value={moveTarget}
+              onChange={(event) => setMoveTarget(event.target.value)}
+              aria-label="Destination folder"
+              className="border-input bg-surface focus-visible:outline-ring mt-4 h-9 w-full rounded-md border px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-1"
+            >
+              <option value="">No folder (root)</option>
+              {folders.map((folder) => (
+                <option key={folder.id} value={folder.id}>
+                  {folder.name}
+                </option>
+              ))}
+            </select>
+            <div className="mt-5 flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setMoveDocument(null)} disabled={folderBusy}>
+                Cancel
+              </Button>
+              <Button type="button" onClick={() => void submitMove()} disabled={folderBusy}>
+                {folderBusy && <LoaderCircle className="animate-spin" />}
+                Move
+              </Button>
+            </div>
+          </div>
         </div>
       )}
 
