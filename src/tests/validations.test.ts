@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createDocumentSchema, documentIdSchema, titleSchema, updateDocumentSchema } from "@/lib/validations/documents";
+import {
+  createDocumentSchema,
+  documentContentSchema,
+  documentIdSchema,
+  titleSchema,
+  updateDocumentSchema,
+} from "@/lib/validations/documents";
 import { createShareSchema } from "@/lib/validations/shares";
 
 describe("document validation", () => {
@@ -24,6 +30,11 @@ describe("document validation", () => {
     expect(createDocumentSchema.safeParse({ content: { type: "paragraph", content: [] } }).success).toBe(false);
   });
 
+  it("rejects malformed Tiptap child nodes and invalid JSON values", () => {
+    expect(documentContentSchema.safeParse({ type: "doc", content: [{ content: [] }] }).success).toBe(false);
+    expect(documentContentSchema.safeParse({ type: "doc", content: [undefined] }).success).toBe(false);
+  });
+
   it("rejects invalid document IDs", () => {
     expect(documentIdSchema.safeParse("not-a-uuid").success).toBe(false);
     expect(documentIdSchema.safeParse("3f8a1d4e-9b52-4c6a-8f0e-2d7b5a1c9e34").success).toBe(true);
@@ -45,7 +56,7 @@ describe("share validation", () => {
   const documentId = "3f8a1d4e-9b52-4c6a-8f0e-2d7b5a1c9e34";
 
   it("normalizes the recipient email and rejects unknown permissions", () => {
-    expect(createShareSchema.parse({ documentId, email: "Alice@Example.com", permission: "editor" }).email).toBe(
+    expect(createShareSchema.parse({ documentId, email: " Alice@Example.com ", permission: "editor" }).email).toBe(
       "alice@example.com",
     );
     expect(createShareSchema.safeParse({ documentId, email: "a@b.co", permission: "owner" }).success).toBe(false);

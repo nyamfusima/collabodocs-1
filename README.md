@@ -2,7 +2,7 @@
 
 CollabDocs is a collaborative document workspace for creating, editing, importing, saving, and sharing documents.
 
-The repository currently contains the application shell and foundation for authentication, database access, validation, permissions, and the document-sharing model. Document creation and rich-text editing are planned for later development phases.
+The repository includes an authenticated document workspace with persistent document management and rich-text editing.
 
 ## Project status
 
@@ -14,9 +14,9 @@ The repository currently contains the application shell and foundation for authe
 | Database schema and Row Level Security   | Implemented in migrations                              |
 | Authentication                           | Password sign-in and session refresh are implemented   |
 | Document CRUD                            | Create, list, open, rename, and delete are implemented |
-| Rich-text editor and autosave            | Planned for the next milestone                         |
-| Text and Markdown import                 | Planned                                                |
-| Viewer/editor document sharing           | Planned                                                |
+| Rich-text editor and autosave            | Implemented with Tiptap JSON persistence               |
+| Text and Markdown import                 | `.txt`, `.md`, and `.markdown` supported               |
+| Viewer/editor document sharing           | Implemented; lookup migration reported applied by project owner |
 
 Live Supabase connectivity requires credentials from a real Supabase project.
 
@@ -29,17 +29,16 @@ Live Supabase connectivity requires credentials from a real Supabase project.
 - Zod validation for environment variables and API input
 - PostgreSQL schema for profiles, documents, and document shares
 - Row Level Security for owner, editor, and viewer permissions
-- Consistent API errors and placeholder route handlers
-- Vitest coverage for environment, permissions, and validation logic
+- Consistent API errors and owner-authorized sharing routes
+- Vitest unit and mocked API coverage for environment, permissions, validation, editing, import, and sharing
+- Tiptap formatting toolbar with headings, emphasis, lists, blockquotes, undo/redo
+- Debounced content autosave through the authenticated document API
+- Read-only editor for viewer permission; owners and editors can make changes
+- Owner-managed collaborator invites, role changes, and access revocation
+- Import plain text and Markdown files as editable Tiptap documents
+- One MiB maximum JSON request body and bounded Tiptap node count/depth
 
-### Planned
-
-- Sign-in and session management
-- Create, open, edit, and delete documents
-- Tiptap rich-text editing with autosave
-- Import and export for `.txt` and `.md` files
-- Sharing documents by email with viewer or editor access
-- Dashboard views for owned and shared documents
+Import supports `.txt`, `.md`, and `.markdown` files up to 2 MiB. The converted document must also fit the existing 1 MiB JSON API limit and Tiptap node validation. The project owner confirmed that `supabase/migrations/20261221123000_document_sharing_lookup.sql` was applied to the Supabase project; this audit could not independently verify deployment. Recipients need an existing CollabDocs account.
 
 ## Tech stack
 
@@ -89,11 +88,11 @@ The service-role key bypasses Row Level Security and must never be prefixed with
 
 The migration is stored at [`supabase/migrations/20261221120000_initial_schema.sql`](./supabase/migrations/20261221120000_initial_schema.sql).
 
-Apply it with the Supabase SQL editor:
+Apply all migration files in timestamp order with the Supabase SQL editor, including:
 
 1. Open the SQL editor in the Supabase dashboard.
-2. Paste the contents of the migration file.
-3. Run the query.
+2. Run `20261221120000_initial_schema.sql` if it has not already been applied.
+3. Run `20261221123000_document_sharing_lookup.sql` to enable safe recipient lookup.
 
 Or use the Supabase CLI:
 
@@ -104,7 +103,7 @@ supabase link --project-ref <project-ref>
 supabase db push
 ```
 
-The migration creates the `profiles`, `documents`, and `document_shares` tables, ownership policies, document sharing permissions, indexes, constraints, and authentication-related triggers.
+The initial migration creates the `profiles`, `documents`, and `document_shares` tables, ownership policies, document sharing permissions, indexes, constraints, and authentication-related triggers. The sharing migration adds a fixed-search-path function that resolves one exact recipient email only when called by the document owner.
 
 For security and data-model details, see [Architecture](./ARCHITECTURE.md).
 
@@ -152,6 +151,9 @@ public/                  Static public assets
 - Security-definer database functions avoid recursive RLS checks across share and document policies.
 - Browser clients use the Supabase anon key; the service role key is not used by the current foundation.
 - API input is validated and errors use a consistent response shape.
+- Document API bodies are limited to 1 MiB; Tiptap documents are limited to 20,000 nodes and 100 levels of nesting.
+- Imported Markdown supports headings 1–3, paragraphs, bold, italic, lists, blockquotes, and inline code; raw HTML is treated as text.
+- Content autosave uses the session-scoped PATCH endpoint; this project has not run end-to-end RLS tests against multiple live users.
 
 ## Deployment
 

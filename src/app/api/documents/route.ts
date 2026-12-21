@@ -1,9 +1,10 @@
-import { ZodError } from "zod";
 import { AppError } from "@/lib/errors";
 import { requireUser } from "@/lib/supabase/auth";
 import { createDocumentSchema } from "@/lib/validations/documents";
-import { handleRouteError, jsonOk } from "@/lib/utils/api";
+import { handleRouteError, jsonOk, readJsonBody } from "@/lib/utils/api";
 import type { DocumentListItem } from "@/types";
+
+type DocumentListEntry = Omit<DocumentListItem, "owner">;
 
 function escapeIlike(value: string) {
   return value.replace(/[\\%_]/g, "\\$&");
@@ -48,7 +49,7 @@ export async function GET(request: Request) {
       (shares ?? []).map((share) => [share.document_id, share.permission as "viewer" | "editor"]),
     );
 
-    const items: DocumentListItem[] = (documents ?? [])
+    const filteredItems: DocumentListEntry[] = (documents ?? [])
       .map((document) => {
         const owned = document.owner_id === user.id;
         const permission = owned ? "owner" : shareMap.get(document.id);
@@ -68,7 +69,22 @@ export async function GET(request: Request) {
           permission,
         };
       })
-      .filter((document): document is DocumentListItem => document !== null);
+      .filter((document): document is DocumentListEntry => document !== null);
+
+    const ownerIds = [...new Set(filteredItems.map((document) => document.owner_id))];
+    const ownerProfiles = ownerIds.length
+      ? await supabase.from("profiles").select("id,email,full_name").in("id", ownerIds)
+      : { data: [], error: null };
+    if (ownerProfiles.error) {
+      console.error("Document owner profile query failed", ownerProfiles.error);
+      throw AppError.internal("Unable to load document owners");
+    }
+
+    const profilesById = new Map((ownerProfiles.data ?? []).map((profile) => [profile.id, profile]));
+    const items: DocumentListItem[] = filteredItems.map((document) => ({
+      ...document,
+      owner: profilesById.get(document.owner_id) ?? null,
+    }));
 
     return jsonOk({ documents: items });
   } catch (error) {
@@ -79,13 +95,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const { supabase, user } = await requireUser();
-    let body: unknown;
-    try {
-      body = await request.json();
-    } catch {
-      throw new ZodError([]);
-    }
-    const input = createDocumentSchema.parse(body);
+    const input = createDocumentSchema.parse(await readJsonBody(request));
     const content = input.content ?? { type: "doc", content: [] };
 
     const { data, error } = await supabase

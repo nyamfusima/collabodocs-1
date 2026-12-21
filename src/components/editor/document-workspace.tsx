@@ -1,50 +1,119 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, Share2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeft, Check, CloudAlert, LoaderCircle, Share2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import type { DocumentDetail } from "@/types";
+import { TiptapEditor } from "@/components/editor/tiptap-editor";
+import { ShareDialog } from "@/components/sharing/share-dialog";
+import { createAutosaveController, type AutosaveStatus } from "@/lib/editor/autosave";
+import type { DocumentContent, DocumentDetail } from "@/types";
+
+function formatSavedAt(value: string) {
+  return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date(value));
+}
 
 export function DocumentWorkspace({ documentId }: { documentId: string }) {
   const [document, setDocument] = useState<DocumentDetail | null>(null);
   const [title, setTitle] = useState("");
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [sharingOpen, setSharingOpen] = useState(false);
+  const [titleSaving, setTitleSaving] = useState(false);
+  const [titleError, setTitleError] = useState<string | null>(null);
+  const [saveStatus, setSaveStatus] = useState<AutosaveStatus>("saved");
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const initialTitle = useRef("");
+  const titleSavingRef = useRef(false);
+  const autosaveRef = useRef<ReturnType<typeof createAutosaveController> | null>(null);
+  const mountedRef = useRef(false);
 
   useEffect(() => {
     let active = true;
+    mountedRef.current = true;
+
     async function load() {
-      setLoading(true);
-      setError(null);
       try {
         const response = await fetch(`/api/documents/${documentId}`, { cache: "no-store" });
         const body = await response.json();
         if (!response.ok) throw new Error(body.error?.message ?? "Unable to load document");
         if (!active) return;
-        setDocument(body.data.document);
-        setTitle(body.data.document.title);
-        initialTitle.current = body.data.document.title;
-      } catch (loadError) {
-        if (active) setError(loadError instanceof Error ? loadError.message : "Unable to load document");
+
+        const loadedDocument: DocumentDetail = body.data.document;
+        const controller = createAutosaveController({
+          initialContent: loadedDocument.content,
+          save: async (content, { keepalive }) => {
+            const body = JSON.stringify({ content });
+            const keepaliveLimit = 60 * 1024;
+            const canUseKeepalive = keepalive && new TextEncoder().encode(body).byteLength <= keepaliveLimit;
+            const saveResponse = await fetch(`/api/documents/${documentId}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body,
+              keepalive: canUseKeepalive,
+            });
+            const saveBody = await saveResponse.json();
+            if (!saveResponse.ok) {
+              throw new Error(saveBody.error?.message ?? "Unable to save document");
+            }
+            if (mountedRef.current) setLastSavedAt(saveBody.data.document.updated_at);
+          },
+          onStatusChange: (status, error) => {
+            setSaveStatus(status);
+            setSaveError(error?.message ?? null);
+          },
+        });
+        autosaveRef.current = controller;
+        setDocument(loadedDocument);
+        setTitle(loadedDocument.title);
+        initialTitle.current = loadedDocument.title;
+        setLastSavedAt(loadedDocument.updated_at);
+        setSaveStatus("saved");
+      } catch (error) {
+        if (active) setLoadError(error instanceof Error ? error.message : "Unable to load document");
       } finally {
         if (active) setLoading(false);
       }
     }
+
     void load();
     return () => {
       active = false;
+      mountedRef.current = false;
+      autosaveRef.current?.dispose();
+      autosaveRef.current = null;
     };
   }, [documentId]);
 
+  const onContentChange = useCallback((content: DocumentContent) => {
+    autosaveRef.current?.setContent(content);
+  }, []);
+
+  const onContentError = useCallback((message: string) => {
+    setSaveError(message);
+    setSaveStatus("error");
+  }, []);
+
+  useEffect(() => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      const hasUnsavedContent = saveStatus === "unsaved" || saveStatus === "saving";
+      const hasUnsavedTitle = title.trim() !== initialTitle.current;
+      if (!hasUnsavedContent && !hasUnsavedTitle) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [saveStatus, title]);
+
   async function saveTitle() {
-    if (!document || title.trim() === initialTitle.current || !title.trim()) return;
-    setSaving(true);
-    setError(null);
+    if (!document || titleSavingRef.current || title.trim() === initialTitle.current || !title.trim()) return;
+    titleSavingRef.current = true;
+    setTitleSaving(true);
+    setTitleError(null);
     try {
       const response = await fetch(`/api/documents/${documentId}`, {
         method: "PATCH",
@@ -56,30 +125,31 @@ export function DocumentWorkspace({ documentId }: { documentId: string }) {
       setDocument(body.data.document);
       setTitle(body.data.document.title);
       initialTitle.current = body.data.document.title;
-      setSaved(true);
-      window.setTimeout(() => setSaved(false), 2500);
-    } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : "Unable to save title");
+      setLastSavedAt(body.data.document.updated_at);
+      setTitleError(null);
+    } catch (error) {
+      setTitleError(error instanceof Error ? error.message : "Unable to save title");
     } finally {
-      setSaving(false);
+      titleSavingRef.current = false;
+      setTitleSaving(false);
     }
   }
 
   if (loading) {
     return (
-      <div className="mx-auto w-full max-w-4xl animate-pulse" aria-label="Loading document">
+      <div className="mx-auto w-full max-w-[1400px] animate-pulse" aria-label="Loading document">
         <div className="bg-muted h-9 w-64 rounded" />
-        <div className="bg-muted mt-8 h-[560px] rounded-lg border" />
+        <div className="bg-muted mt-8 min-h-[min(68dvh,760px)] rounded-lg" />
       </div>
     );
   }
 
-  if (error && !document) {
+  if (loadError && !document) {
     return (
       <div className="mx-auto w-full max-w-xl py-12 text-center">
         <h1 className="text-xl font-semibold">Document unavailable</h1>
         <p role="alert" className="text-muted-foreground mt-2 text-sm">
-          {error}
+          {loadError}
         </p>
         <Button asChild className="mt-6" variant="outline">
           <Link href="/dashboard">
@@ -93,87 +163,115 @@ export function DocumentWorkspace({ documentId }: { documentId: string }) {
 
   if (!document) return null;
 
-  const canRename = document.permission === "owner" || document.permission === "editor";
+  const canEdit = document.permission === "owner" || document.permission === "editor";
+  const contentStatusText =
+    saveStatus === "saving"
+      ? "Saving"
+      : saveStatus === "error"
+        ? "Save failed"
+        : saveStatus === "unsaved"
+          ? "Unsaved changes"
+          : lastSavedAt
+            ? `Saved at ${formatSavedAt(lastSavedAt)}`
+            : "Saved";
 
   return (
-    <div className="mx-auto w-full max-w-4xl">
-      <div className="mb-5 flex items-center justify-between gap-3">
+    <div className="mx-auto flex min-h-[calc(100dvh-96px)] w-full max-w-[1400px] flex-col lg:min-h-[calc(100dvh-112px)]">
+      <div className="mb-4 flex items-center justify-between">
         <Link
           href="/dashboard"
-          className="text-muted-foreground hover:text-foreground focus-visible:outline-ring flex h-9 items-center gap-2 rounded-md text-sm focus-visible:outline-2"
+          className="text-muted-foreground hover:text-foreground focus-visible:outline-ring inline-flex h-9 items-center gap-2 rounded-md text-sm focus-visible:outline-2"
         >
           <ArrowLeft className="size-4" />
-          Dashboard
+          Back to workspace
         </Link>
-        <Button
-          type="button"
-          variant="outline"
-          disabled
-          aria-label="Document sharing will be available in a later milestone"
-        >
-          <Share2 />
-          Share
-        </Button>
-      </div>
-
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        {canRename ? (
-          <Input
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            onBlur={() => void saveTitle()}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                void saveTitle();
-                event.currentTarget.blur();
-              }
-            }}
-            aria-label="Document title"
-            className="focus-visible:border-input h-auto border-transparent bg-transparent px-0 text-2xl font-semibold shadow-none focus-visible:px-3"
-          />
-        ) : (
-          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        {document.permission === "owner" && (
+          <Button type="button" variant="outline" onClick={() => setSharingOpen(true)}>
+            <Share2 />
+            Share
+          </Button>
         )}
-        <p className="text-muted-foreground min-w-28 text-right text-xs">
-          {saving
-            ? "Saving..."
-            : saved
-              ? "Saved"
-              : "Last saved " +
-                new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(
-                  new Date(document.updated_at),
-                )}
-        </p>
       </div>
 
-      {error && (
+      <div className="flex flex-col gap-2 border-b pb-5 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0 flex-1">
+          {canEdit ? (
+            <Input
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              onBlur={() => void saveTitle()}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  void saveTitle();
+                  event.currentTarget.blur();
+                }
+              }}
+              aria-label="Document title"
+              maxLength={255}
+              className="focus-visible:border-input h-auto border-transparent bg-transparent px-0 text-2xl font-semibold shadow-none focus-visible:px-3"
+            />
+          ) : (
+            <h1 className="truncate text-2xl font-semibold tracking-tight">{title}</h1>
+          )}
+          <p className="text-muted-foreground mt-1 text-xs">
+            {document.permission === "owner"
+              ? "Owner"
+              : document.permission === "editor"
+                ? "Editor access"
+                : "View only"}
+          </p>
+        </div>
+        <div className="flex min-h-8 items-center gap-2 text-xs" role="status" aria-live="polite">
+          {saveStatus === "saving" || titleSaving ? (
+            <LoaderCircle className="text-muted-foreground size-4 animate-spin" aria-hidden="true" />
+          ) : saveStatus === "error" ? (
+            <CloudAlert className="size-4 text-red-600" aria-hidden="true" />
+          ) : (
+            <Check className="size-4 text-emerald-700" aria-hidden="true" />
+          )}
+          <span className={saveStatus === "error" ? "text-red-700" : "text-muted-foreground"}>
+            {titleSaving ? "Saving title" : contentStatusText}
+          </span>
+          {saveStatus === "error" && (
+            <Button type="button" variant="outline" size="sm" onClick={() => void autosaveRef.current?.flush()}>
+              Retry
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {saveError && (
         <p role="alert" className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
-          {error}
+          {saveError}
+        </p>
+      )}
+      {titleError && (
+        <p
+          role="alert"
+          className="mt-3 flex items-center justify-between gap-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
+        >
+          <span>{titleError}</span>
+          <Button type="button" variant="outline" size="sm" onClick={() => void saveTitle()}>
+            Retry title
+          </Button>
         </p>
       )}
 
-      <section className="bg-surface mt-6 min-h-[560px] rounded-lg border shadow-sm" aria-label="Document editor">
-        <div className="border-b px-6 py-3">
-          <div className="flex items-center gap-2 text-xs">
-            <span className="text-muted-foreground">
-              {document.permission === "owner" ? "Owner" : document.permission === "editor" ? "Editor" : "Viewer"}
-            </span>
-            {saved && (
-              <span className="flex items-center gap-1 text-emerald-700">
-                <Check className="size-3" />
-                Saved
-              </span>
-            )}
-          </div>
-        </div>
-        <div className="px-8 py-10 sm:px-12">
-          <p className="text-muted-foreground text-sm">
-            The rich-text editor will be added in the next milestone. This document title and workspace are ready for
-            editing.
-          </p>
-        </div>
+      <section
+        className="bg-surface mt-5 flex min-h-[580px] flex-1 flex-col overflow-hidden rounded-lg border"
+        aria-label={canEdit ? "Document editor" : "Read-only document"}
+      >
+        <TiptapEditor
+          content={document.content}
+          editable={canEdit}
+          onContentChange={onContentChange}
+          onContentError={onContentError}
+        />
       </section>
+      {sharingOpen && (
+        <ShareDialog document={{ id: document.id, title: document.title }} onClose={() => setSharingOpen(false)} />
+      )}
     </div>
   );
 }

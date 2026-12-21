@@ -2,10 +2,16 @@ import { z } from "zod";
 
 export const sharePermissionSchema = z.enum(["viewer", "editor"]);
 
+export const shareEmailSchema = z
+  .string()
+  .trim()
+  .pipe(z.email())
+  .transform((value) => value.toLowerCase());
+
 // Recipients are identified by email and resolved server-side; clients never supply a user id.
 export const createShareSchema = z.object({
   documentId: z.uuid(),
-  email: z.email().transform((value) => value.toLowerCase()),
+  email: shareEmailSchema,
   permission: sharePermissionSchema,
 });
 

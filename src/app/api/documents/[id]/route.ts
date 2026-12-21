@@ -1,8 +1,7 @@
-import { ZodError } from "zod";
 import { AppError } from "@/lib/errors";
 import { canDeleteDocument, canEditDocument, resolveDocumentRole } from "@/lib/permissions";
 import { requireUser } from "@/lib/supabase/auth";
-import { handleRouteError, jsonOk } from "@/lib/utils/api";
+import { handleRouteError, jsonOk, readJsonBody } from "@/lib/utils/api";
 import { documentIdSchema, updateDocumentSchema } from "@/lib/validations/documents";
 import type { DocumentDetail } from "@/types";
 
@@ -83,13 +82,7 @@ export async function PATCH(request: Request, context: RouteContext<"/api/docume
     if (!role) throw AppError.notFound("Document not found");
     if (!canEditDocument(role)) throw AppError.forbidden();
 
-    let body: unknown;
-    try {
-      body = await request.json();
-    } catch {
-      throw new ZodError([]);
-    }
-    const input = updateDocumentSchema.parse(body);
+    const input = updateDocumentSchema.parse(await readJsonBody(request));
 
     const { data, error } = await supabase
       .from("documents")

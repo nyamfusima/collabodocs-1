@@ -3,12 +3,26 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { FileText, FolderOpen, MoreHorizontal, Pencil, Plus, Search, Trash2, Users, X } from "lucide-react";
+import {
+  ArrowDownUp,
+  FileText,
+  FolderOpen,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  Upload,
+  Users,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { parseDocumentImport } from "@/lib/import/document-import";
 import type { DocumentListItem } from "@/types";
 
 type Filter = "all" | "owned" | "shared";
+type Sort = "updated" | "title";
 
 function formatDate(value: string) {
   return new Intl.DateTimeFormat(undefined, {
@@ -18,22 +32,40 @@ function formatDate(value: string) {
   }).format(new Date(value));
 }
 
+function formatModified(value: string) {
+  const date = new Date(value);
+  const now = Date.now();
+  const diff = Math.max(0, now - date.getTime());
+  const minutes = Math.floor(diff / 60000);
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return formatDate(value);
+}
+
 export function DocumentDashboard({ initialFilter }: { initialFilter: Filter }) {
   const router = useRouter();
   // The URL (?filter=) is the source of truth so sidebar links and the filter tabs stay in sync.
   const filter = initialFilter;
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<Sort>("updated");
   const [documents, setDocuments] = useState<DocumentListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const [renameDocument, setRenameDocument] = useState<DocumentListItem | null>(null);
   const [renameTitle, setRenameTitle] = useState("");
   const [deleteDocument, setDeleteDocument] = useState<DocumentListItem | null>(null);
   const [saving, setSaving] = useState(false);
   const creationInFlight = useRef(false);
+  const importInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const timeout = window.setTimeout(
@@ -82,6 +114,37 @@ export function DocumentDashboard({ initialFilter }: { initialFilter: Filter }) 
     } catch (createError) {
       setError(createError instanceof Error ? createError.message : "Unable to create document");
       setCreating(false);
+      creationInFlight.current = false;
+    }
+  }
+
+  async function importDocument(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || creationInFlight.current) return;
+
+    setSelectedFileName(file.name);
+    setSuccess(null);
+    setError(null);
+    creationInFlight.current = true;
+    setImporting(true);
+
+    try {
+      const imported = await parseDocumentImport(file);
+      const response = await fetch("/api/documents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(imported),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error?.message ?? "Unable to import document");
+
+      setSuccess(`“${file.name}” imported. Opening document...`);
+      await new Promise((resolve) => window.setTimeout(resolve, 350));
+      router.push(`/documents/${body.data.document.id}`);
+    } catch (importError) {
+      setError(importError instanceof Error ? importError.message : "Unable to import document");
+      setImporting(false);
       creationInFlight.current = false;
     }
   }
@@ -144,20 +207,53 @@ export function DocumentDashboard({ initialFilter }: { initialFilter: Filter }) 
     return () => window.clearTimeout(timeout);
   }, [success]);
 
+  const sortedDocuments = [...documents].sort((a, b) =>
+    sort === "title"
+      ? a.title.localeCompare(b.title)
+      : new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
+  );
+
   return (
     <div className="mx-auto w-full max-w-6xl">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-muted-foreground text-sm">Workspace</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">Welcome to CollabDocs</h1>
-          <p className="text-muted-foreground mt-1 text-sm">Find or create a document to continue.</p>
+          <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Workspace</p>
+          <h1 className="mt-1 text-[22px] font-semibold tracking-tight">
+            {filter === "owned" ? "My documents" : filter === "shared" ? "Shared with me" : "All documents"}
+          </h1>
+          <p className="text-muted-foreground mt-1 text-sm">Find, organize, and open your work.</p>
         </div>
-        <Button type="button" onClick={createDocument} disabled={creating}>
-          <Plus />
-          {creating ? "Creating..." : "New document"}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <input
+            ref={importInput}
+            type="file"
+            accept=".txt,.md,.markdown,text/plain,text/markdown"
+            className="sr-only"
+            aria-label="Choose a text or Markdown document to import"
+            onChange={(event) => void importDocument(event)}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => importInput.current?.click()}
+            disabled={creating || importing}
+          >
+            <Upload />
+            {importing ? "Importing..." : "Import document"}
+          </Button>
+          <Button type="button" onClick={createDocument} disabled={creating || importing}>
+            <Plus />
+            {creating ? "Creating..." : "New document"}
+          </Button>
+        </div>
       </div>
 
+      {selectedFileName && (
+        <p className="text-muted-foreground mt-3 truncate text-right text-xs" title={selectedFileName}>
+          {importing ? "Importing: " : "Selected: "}
+          {selectedFileName}
+        </p>
+      )}
       {success && (
         <div
           role="status"
@@ -183,33 +279,53 @@ export function DocumentDashboard({ initialFilter }: { initialFilter: Filter }) 
             className="pl-9"
           />
         </div>
-        <div className="bg-surface flex rounded-md border p-1" aria-label="Document filters">
-          {(
-            [
-              ["all", "All"],
-              ["owned", "My documents"],
-              ["shared", "Shared"],
-            ] as [Filter, string][]
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => changeFilter(value)}
-              aria-pressed={filter === value}
-              className={`rounded px-3 py-1.5 text-sm ${
-                filter === value ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"
-              }`}
+        <div className="flex items-center gap-2">
+          <div className="bg-surface flex rounded-md border p-1" aria-label="Document filters">
+            {(
+              [
+                ["all", "All"],
+                ["owned", "My documents"],
+                ["shared", "Shared"],
+              ] as [Filter, string][]
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => changeFilter(value)}
+                aria-pressed={filter === value}
+                className={`rounded px-3 py-1.5 text-sm ${
+                  filter === value ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <label className="relative hidden sm:block">
+            <ArrowDownUp className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
+            <select
+              value={sort}
+              onChange={(event) => setSort(event.target.value as Sort)}
+              aria-label="Sort documents"
+              className="border-input bg-surface focus-visible:outline-ring h-9 rounded-md border pr-8 pl-8 text-xs font-medium outline-none focus-visible:outline-2 focus-visible:outline-offset-1"
             >
-              {label}
-            </button>
-          ))}
+              <option value="updated">Last modified</option>
+              <option value="title">Title</option>
+            </select>
+          </label>
         </div>
       </div>
 
       {loading ? (
-        <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="Loading documents">
+        <div className="bg-surface mt-6 overflow-hidden rounded-lg border" aria-label="Loading documents">
           {[0, 1, 2].map((item) => (
-            <div key={item} className="bg-muted h-36 animate-pulse rounded-lg border" />
+            <div key={item} className="flex h-16 items-center gap-3 border-b px-4 last:border-b-0">
+              <div className="bg-muted size-8 animate-pulse rounded-md" />
+              <div className="flex-1">
+                <div className="bg-muted h-3 w-40 animate-pulse rounded" />
+                <div className="bg-muted mt-2 h-2 w-24 animate-pulse rounded" />
+              </div>
+            </div>
           ))}
         </div>
       ) : documents.length === 0 ? (
@@ -229,30 +345,50 @@ export function DocumentDashboard({ initialFilter }: { initialFilter: Filter }) 
           )}
         </section>
       ) : (
-        <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {documents.map((document) => (
-            <article key={document.id} className="bg-surface relative rounded-lg border p-5 shadow-sm">
-              <div className="flex items-start justify-between gap-3">
+        <div className="bg-surface mt-6 overflow-hidden rounded-lg border">
+          <div className="text-muted-foreground hidden h-10 items-center border-b px-4 text-[11px] font-medium tracking-wide uppercase sm:grid sm:grid-cols-[minmax(0,1fr)_90px_180px_132px]">
+            <span>Name</span>
+            <span>Access</span>
+            <span>Owner</span>
+            <span className="text-right">Modified</span>
+          </div>
+          {sortedDocuments.map((document) => (
+            <article key={document.id} className="group hover:bg-muted/60 relative border-b last:border-b-0">
+              <div className="flex h-[68px] items-center gap-3 px-3 pr-12 sm:grid sm:grid-cols-[minmax(0,1fr)_90px_180px_132px] sm:px-4 sm:pr-12">
                 <Link
                   href={`/documents/${document.id}`}
-                  className="focus-visible:outline-ring flex min-w-0 items-center gap-3 rounded-md focus-visible:outline-2"
+                  className="focus-visible:outline-ring flex min-w-0 flex-1 items-center gap-3 rounded-md focus-visible:outline-2"
                 >
-                  <span className="bg-accent text-accent-foreground flex size-9 shrink-0 items-center justify-center rounded-md">
+                  <span className="bg-surface-secondary text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-md border">
                     <FileText className="size-4" />
                   </span>
                   <span className="min-w-0">
-                    <h2 className="truncate font-medium">{document.title}</h2>
-                    <span className="text-muted-foreground text-xs">
+                    <h2 className="truncate text-sm font-medium">{document.title}</h2>
+                    <span className="text-muted-foreground mt-0.5 block text-xs sm:hidden">
                       {document.permission === "owner"
-                        ? "Owned by you"
-                        : `Shared · ${document.permission === "editor" ? "Can edit" : "Can view"}`}
+                        ? "Owner"
+                        : `${document.owner?.full_name ?? document.owner?.email ?? "Shared document"} · ${
+                            document.permission === "editor" ? "Editor" : "Viewer"
+                          }`}
                     </span>
                   </span>
                 </Link>
+                <span className="text-muted-foreground hidden text-xs sm:block">
+                  {document.permission === "owner" ? "Owner" : document.permission === "editor" ? "Editor" : "Viewer"}
+                </span>
+                <span className="text-muted-foreground hidden truncate text-xs sm:block">
+                  {document.ownership_category === "owned"
+                    ? "You"
+                    : (document.owner?.full_name ?? document.owner?.email ?? "Unknown owner")}
+                </span>
+                <span className="text-muted-foreground hidden text-right text-xs sm:block">
+                  {formatModified(document.updated_at)}
+                </span>
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
+                  className="absolute top-3.5 right-3 shrink-0"
                   onClick={() => setOpenMenu(openMenu === document.id ? null : document.id)}
                   aria-label={`Actions for ${document.title}`}
                   aria-expanded={openMenu === document.id}
@@ -260,8 +396,6 @@ export function DocumentDashboard({ initialFilter }: { initialFilter: Filter }) 
                   <MoreHorizontal />
                 </Button>
               </div>
-
-              <p className="text-muted-foreground mt-5 text-xs">Modified {formatDate(document.updated_at)}</p>
 
               {openMenu === document.id && (
                 <div className="bg-surface absolute top-14 right-4 z-10 w-40 rounded-md border p-1 shadow-lg">

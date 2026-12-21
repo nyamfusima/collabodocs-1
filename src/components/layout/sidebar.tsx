@@ -24,18 +24,21 @@ export function Sidebar({
   const filter = searchParams.get("filter") ?? "all";
 
   return (
-    <div className="bg-surface flex h-full flex-col gap-6 p-4">
+    <div className="bg-surface flex h-full flex-col p-3">
       <Link
         href="/dashboard"
         onClick={onNavigate}
-        className="focus-visible:outline-ring rounded-md px-1 py-1 focus-visible:outline-2"
+        className="focus-visible:outline-ring mx-1 rounded-md px-2 py-2 focus-visible:outline-2"
       >
         <Brand />
       </Link>
 
-      <nav aria-label="Primary" className="flex flex-col gap-1">
+      <div className="text-muted-foreground mt-5 px-3 pb-2 text-[11px] font-semibold tracking-wide uppercase">
+        Workspace
+      </div>
+      <nav aria-label="Primary" className="flex flex-col gap-0.5">
         {navItems.map(({ href, label, filter: itemFilter, icon: Icon }) => {
-          const base = "flex h-9 items-center gap-3 rounded-md px-3 text-sm font-medium";
+          const base = "flex h-9 items-center gap-3 rounded-md px-3 text-[13px] font-medium";
           const active = pathname === "/dashboard" && filter === itemFilter;
           return (
             <Link

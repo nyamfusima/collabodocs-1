@@ -8,5 +8,5 @@ export const metadata: Metadata = { title: "Document" };
 export default async function DocumentPage({ params }: PageProps<"/documents/[id]">) {
   const { id } = await params;
   if (!documentIdSchema.safeParse(id).success) notFound();
-  return <DocumentWorkspace documentId={id} />;
+  return <DocumentWorkspace key={id} documentId={id} />;
 }

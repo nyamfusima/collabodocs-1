@@ -26,7 +26,7 @@ export function AppShell({
 
   return (
     <div className="flex h-screen overflow-hidden">
-      <aside className="hidden w-60 shrink-0 border-r lg:block">
+      <aside className="bg-surface hidden w-56 shrink-0 border-r lg:block">
         <Suspense fallback={<div className="bg-surface h-full" />}>
           <Sidebar profile={profile} />
         </Suspense>
@@ -41,7 +41,7 @@ export function AppShell({
           className="fixed inset-0 z-40 lg:hidden"
         >
           <div className="bg-foreground/30 absolute inset-0" onClick={() => setNavOpen(false)} aria-hidden="true" />
-          <div className="relative h-full w-64 border-r shadow-sm">
+          <div className="bg-surface relative h-full w-64 border-r shadow-lg">
             <Suspense fallback={<div className="bg-surface h-full" />}>
               <Sidebar profile={profile} onNavigate={() => setNavOpen(false)} />
             </Suspense>
@@ -60,7 +60,7 @@ export function AppShell({
 
       <div className="flex min-w-0 flex-1 flex-col">
         <Header profile={profile} onOpenNav={() => setNavOpen(true)} navOpen={navOpen} />
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">{children}</main>
+        <main className="flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8 lg:py-7">{children}</main>
       </div>
     </div>
   );
