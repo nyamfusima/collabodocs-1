@@ -31,4 +31,8 @@ export class AppError extends Error {
   static notImplemented(message = "Not implemented yet") {
     return new AppError("NOT_IMPLEMENTED", 501, message);
   }
+
+  static internal(message = "Something went wrong") {
+    return new AppError("INTERNAL_ERROR", 500, message);
+  }
 }

@@ -25,6 +25,17 @@ export type Document = {
   updated_at: string;
 };
 
+export type DocumentOwnershipCategory = "owned" | "shared";
+
+export type DocumentListItem = Pick<Document, "id" | "owner_id" | "title" | "created_at" | "updated_at"> & {
+  ownership_category: DocumentOwnershipCategory;
+  permission: "owner" | SharePermission;
+};
+
+export type DocumentDetail = Document & {
+  permission: "owner" | SharePermission;
+};
+
 export type DocumentShare = {
   id: string;
   document_id: string;

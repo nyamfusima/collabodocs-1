@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const documentIdSchema = z.uuid();
 
-const titleSchema = z.string().trim().min(1, "Title is required").max(255);
+export const titleSchema = z.string().trim().min(1, "Title is required").max(255);
 
 const contentSchema = z.looseObject({
   type: z.literal("doc"),

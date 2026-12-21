@@ -14,9 +14,10 @@
 ## Layout
 
 ```
-src/app/(auth)/login            sign-in page (placeholder)
+src/app/(auth)/login            password sign-in (Supabase Auth)
 src/app/(workspace)/…           authenticated shell: dashboard, documents/[id]
-src/app/api/{documents,shares}  Route Handlers (placeholders returning 501 after auth)
+src/app/api/documents[/id]      document CRUD Route Handlers (auth + RLS)
+src/app/api/shares              placeholder returning 501 after auth (sharing milestone)
 src/components/{layout,ui,…}    presentation only
 src/lib/supabase                browser client, server client, proxy session refresh, requireUser()
 src/lib/{validations,permissions,utils}

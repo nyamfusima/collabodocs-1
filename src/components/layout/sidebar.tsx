@@ -1,18 +1,27 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { LayoutDashboard, Users } from "lucide-react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Files, FolderOpen, Users } from "lucide-react";
 import { Brand } from "@/components/layout/brand";
 import { cn } from "@/lib/utils";
 
 const navItems = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, enabled: true },
-  { href: "/dashboard", label: "Shared with me", icon: Users, enabled: false },
+  { href: "/dashboard", label: "All documents", filter: "all", icon: Files },
+  { href: "/dashboard?filter=owned", label: "My documents", filter: "owned", icon: FolderOpen },
+  { href: "/dashboard?filter=shared", label: "Shared with me", filter: "shared", icon: Users },
 ] as const;
 
-export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+export function Sidebar({
+  onNavigate,
+  profile,
+}: {
+  onNavigate?: () => void;
+  profile: { email: string | null } | null;
+}) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const filter = searchParams.get("filter") ?? "all";
 
   return (
     <div className="bg-surface flex h-full flex-col gap-6 p-4">
@@ -25,26 +34,9 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       </Link>
 
       <nav aria-label="Primary" className="flex flex-col gap-1">
-        {navItems.map(({ href, label, icon: Icon, enabled }) => {
+        {navItems.map(({ href, label, filter: itemFilter, icon: Icon }) => {
           const base = "flex h-9 items-center gap-3 rounded-md px-3 text-sm font-medium";
-
-          if (!enabled) {
-            return (
-              <span
-                key={label}
-                aria-disabled="true"
-                className={cn(base, "text-muted-foreground/70 cursor-not-allowed")}
-              >
-                <Icon className="size-4" aria-hidden="true" />
-                {label}
-                <span className="bg-muted ml-auto rounded px-1.5 py-0.5 text-[10px] font-medium tracking-wide uppercase">
-                  Soon
-                </span>
-              </span>
-            );
-          }
-
-          const active = pathname === href || pathname.startsWith(`${href}/`);
+          const active = pathname === "/dashboard" && filter === itemFilter;
           return (
             <Link
               key={label}
@@ -65,6 +57,18 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           );
         })}
       </nav>
+
+      <div className="mt-auto border-t pt-4">
+        <div className="flex items-center gap-3 px-2">
+          <span className="bg-accent text-accent-foreground flex size-9 shrink-0 items-center justify-center rounded-full">
+            {profile?.email ? profile.email.slice(0, 2).toUpperCase() : "?"}
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-medium">{profile?.email ? "Signed in" : "Guest"}</p>
+            <p className="text-muted-foreground truncate text-xs">{profile?.email ?? "Not signed in"}</p>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

@@ -16,9 +16,9 @@ See [README.md](./README.md).
 | Feature                      | Status                                     |
 | ---------------------------- | ------------------------------------------ |
 | App shell / navigation       | Done                                       |
-| Database schema + RLS        | Written, not yet applied to a live project |
-| Authentication               | Not started                                |
-| Document CRUD                | Not started                                |
+| Database schema + RLS        | Applied to a live Supabase project         |
+| Authentication               | Email/password sign-in done; no sign-up UI |
+| Document CRUD                | Done (create, list, open, rename, delete)  |
 | Rich-text editing + autosave | Not started                                |
 | `.txt` / `.md` import        | Not started                                |
 | Sharing (viewer/editor)      | Not started                                |

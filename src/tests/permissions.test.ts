@@ -35,7 +35,13 @@ describe("permission checks", () => {
 
   it("restricts deleting and sharing to owners", () => {
     expect(canDeleteDocument("editor")).toBe(false);
+    expect(canDeleteDocument("viewer")).toBe(false);
     expect(canManageShares("editor")).toBe(false);
     expect(canManageShares("owner")).toBe(true);
+  });
+
+  it("does not grant update access to viewers", () => {
+    expect(canEditDocument("viewer")).toBe(false);
+    expect(canEditDocument(null)).toBe(false);
   });
 });
