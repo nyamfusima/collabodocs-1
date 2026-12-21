@@ -9,7 +9,7 @@ Living document describing how AI assistance is used on this project. Update it 
 ## Process
 
 1. Inspect the workspace before changing anything; never overwrite existing work.
-2. Plan and implement in controlled phases (foundation, then CRUD, editor, import, sharing).
+2. Plan and implement in controlled phases (foundation, CRUD, editor, import, sharing, and account flows).
 3. Verify every phase with typecheck, lint, tests and a production build.
 4. Check installed package documentation rather than relying on memory (for example, Next.js 16 renamed `middleware` to `proxy`).
 
@@ -22,10 +22,11 @@ Living document describing how AI assistance is used on this project. Update it 
 | Rich-text editor     | Added Tiptap toolbar, viewer read-only mode, validated JSON content, 1 MiB streamed request cap, serialized autosave  | Project owner reports Viewer restrictions, Editor edits/saves, refresh persistence, and revoked-access checks; API tests mock Supabase and do not verify live RLS |
 | Text/Markdown import | Added `.txt`, `.md`, and `.markdown` picker, bounded conversion, validation, and authenticated document creation      | 52 automated tests and production build pass; project owner reports TXT and Markdown imports worked manually                                                      |
 | Document sharing     | Added owner-only collaborator APIs and UI, exact-email RPC migration, role updates/revocation, dashboard owner labels | Project owner reports two-account access/role/revocation checks; lookup migration application was owner-confirmed but not independently verified                  |
+| Public account flows | Added self-service registration, Auth confirmation callback, password recovery and password update                    | Validation, metadata, and callback tests use mocked Supabase Auth; live email delivery and callback were not verified                                             |
 
 ## Verification record
 
-The manual checks above are owner-reported and were not independently repeated during this audit. Automated API route tests mock Supabase; they are not live database, end-to-end RLS, or production tests. No production deployment or production smoke test is claimed. Realtime co-editing is not implemented.
+The manual checks above are owner-reported and were not independently repeated during this audit. Automated API route and account-flow tests mock Supabase; they are not live database, email delivery, end-to-end RLS, or production tests. No production deployment or production smoke test is claimed. Realtime co-editing is not implemented.
 
 Issues AI caught in its own work during the foundation phase:
 

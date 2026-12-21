@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Brand } from "@/components/layout/brand";
@@ -7,7 +8,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { createClient } from "@/lib/supabase/client";
 
-export function LoginForm({ nextPath, configured }: { nextPath: string; configured: boolean }) {
+export function LoginForm({
+  nextPath,
+  configured,
+  confirmationError = false,
+}: {
+  nextPath: string;
+  configured: boolean;
+  confirmationError?: boolean;
+}) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -53,6 +62,15 @@ export function LoginForm({ nextPath, configured }: { nextPath: string; configur
               Add the public Supabase environment variables and restart the app.
             </div>
           )}
+          {confirmationError && (
+            <div
+              role="alert"
+              className="mt-5 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
+            >
+              This confirmation link is invalid or has expired. Return to registration to try again, or sign in if your
+              account is already confirmed.
+            </div>
+          )}
           {error && (
             <div
               role="alert"
@@ -78,9 +96,14 @@ export function LoginForm({ nextPath, configured }: { nextPath: string; configur
               />
             </div>
             <div className="space-y-1.5">
-              <label htmlFor="password" className="text-sm font-medium">
-                Password
-              </label>
+              <div className="flex items-center justify-between">
+                <label htmlFor="password" className="text-sm font-medium">
+                  Password
+                </label>
+                <Link href="/forgot-password" className="text-primary text-xs font-medium hover:underline">
+                  Forgot password?
+                </Link>
+              </div>
               <Input
                 id="password"
                 type="password"
@@ -95,6 +118,12 @@ export function LoginForm({ nextPath, configured }: { nextPath: string; configur
               {submitting ? "Signing in..." : "Sign in"}
             </Button>
           </form>
+          <p className="text-muted-foreground mt-6 text-center text-sm">
+            New to CollabDocs?{" "}
+            <Link href="/register" className="text-primary font-medium hover:underline">
+              Create account
+            </Link>
+          </p>
         </div>
       </div>
     </main>

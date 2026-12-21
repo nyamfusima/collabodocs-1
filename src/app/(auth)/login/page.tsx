@@ -7,5 +7,11 @@ export const metadata: Metadata = { title: "Sign in" };
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const params = await searchParams;
   const next = typeof params.next === "string" && params.next.startsWith("/documents") ? params.next : "/dashboard";
-  return <LoginForm nextPath={next} configured={isSupabaseConfigured()} />;
+  return (
+    <LoginForm
+      nextPath={next}
+      configured={isSupabaseConfigured()}
+      confirmationError={params.confirmation === "error"}
+    />
+  );
 }

@@ -22,6 +22,8 @@ export function createAutosaveController({
   let revision = 0;
   let inFlight = false;
   let disposed = false;
+  let retryAfterInFlightDispose = false;
+  let disposedSaveStarted = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
   function notify(status: AutosaveStatus, error?: Error) {
@@ -69,7 +71,11 @@ export function createAutosaveController({
       inFlight = false;
       if (latestSerialized !== persistedSerialized && timer === null) {
         if (disposed) {
-          if (succeeded || revision !== savedRevision) void saveLatest(true);
+          if (!disposedSaveStarted && (succeeded || revision !== savedRevision || retryAfterInFlightDispose)) {
+            disposedSaveStarted = true;
+            retryAfterInFlightDispose = false;
+            void saveLatest(true);
+          }
         } else if (succeeded || revision !== savedRevision) {
           schedule(0);
         }
@@ -93,9 +99,17 @@ export function createAutosaveController({
       return saveLatest(false);
     },
     dispose() {
+      if (disposed) return;
       disposed = true;
       clearTimer();
-      if (latestSerialized !== persistedSerialized) void saveLatest(true);
+      if (latestSerialized !== persistedSerialized) {
+        if (inFlight) {
+          retryAfterInFlightDispose = true;
+        } else {
+          disposedSaveStarted = true;
+          void saveLatest(true);
+        }
+      }
     },
   };
 }

@@ -15,12 +15,17 @@
 
 ```
 src/app/(auth)/login            password sign-in (Supabase Auth)
+src/app/(auth)/register         self-service registration
+src/app/(auth)/forgot-password  password recovery request
+src/app/(auth)/reset-password   authenticated recovery session password update
+src/app/auth/callback           Supabase email-confirmation and recovery code exchange
 src/app/(workspace)/…           authenticated shell: dashboard, documents/[id]
 src/app/api/documents[/id]      document CRUD Route Handlers (auth + RLS)
 src/app/api/shares[/id]          owner-authorized collaborator list/add/update/remove
 src/components/{layout,ui,…}    presentation only
 src/components/editor           Tiptap document editor and formatting toolbar
 src/lib/supabase                browser client, server client, proxy session refresh, requireUser()
+src/lib/auth                    registration and password-recovery validation/workflows
 src/lib/editor                   serialized, debounced autosave controller
 src/lib/import                   bounded TXT/Markdown to Tiptap JSON conversion
 src/lib/{validations,permissions,utils}
@@ -30,6 +35,8 @@ src/proxy.ts                    Next.js 16 proxy (formerly middleware)
 ## Security decisions
 
 - **Identity comes from the session only.** `requireUser()` calls `supabase.auth.getUser()`, which validates the JWT with Supabase Auth. No handler reads a user id from the request. Shares are created by recipient email and resolved server-side.
+- **Account creation uses Supabase Auth.** Registration sends `full_name` as Auth user metadata; the existing `on_auth_user_created` trigger creates the profile with `ON CONFLICT (id) DO NOTHING`. The browser never writes profile IDs or document ownership.
+- **Email callback destinations are constrained.** Confirmation goes to the dashboard; recovery goes only to `/reset-password`. Both routes derive the origin from `NEXT_PUBLIC_APP_URL`, exchange the one-time Auth code through the SSR client, and recovery requires a verified session before password changes.
 - **Server clients act as the user**, so Row Level Security applies to every query. The service-role key is optional, server-only (`env.server.ts` imports `server-only`), and unused so far.
 - **Proxy** refreshes the session cookie and redirects anonymous users from `/dashboard` and `/documents`. It is a convenience, not the security boundary: route handlers and RLS enforce access.
 - **Errors** are `AppError`s mapped to a consistent `{ error: { code, message } }` body by `handleRouteError`; unexpected errors are logged and returned generically.
@@ -60,6 +67,7 @@ Owners cannot share a document with themselves, and `(document_id, shared_with_u
 - Pending content is flushed when the editor unmounts where feasible. Small same-origin requests use `keepalive`; larger payloads continue as normal requests during client-side navigation. A browser `beforeunload` warning protects pending edits during full page exits. Save confirmation appears only after the API confirms the write; errors remain visible and can be retried.
 - The request body is capped at 1 MiB while streaming and JSON nesting is bounded. The Tiptap JSON validator limits documents to 20,000 nodes and 100 levels of node nesting to bound pathological inputs.
 - Automated route tests mock the Supabase boundary; they do not prove live database RLS behaviour.
+- Registration and password-recovery tests mock Supabase Auth. Email delivery, live callback exchanges, and production Auth settings have not been verified.
 
 ## Text and Markdown import
 

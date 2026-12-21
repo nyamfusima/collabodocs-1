@@ -72,4 +72,30 @@ describe("document autosave", () => {
     expect(save).not.toHaveBeenCalled();
     controller.dispose();
   });
+
+  it("retries a failed in-flight save once with keepalive when disposed", async () => {
+    vi.useFakeTimers();
+    const firstSave = deferred<void>();
+    const save = vi
+      .fn((_value: DocumentContent, _options: { keepalive: boolean }) => firstSave.promise)
+      .mockImplementationOnce((_value, _options) => firstSave.promise)
+      .mockImplementationOnce(() => Promise.resolve());
+    const controller = createAutosaveController({
+      initialContent: initial,
+      save,
+      onStatusChange: vi.fn(),
+      debounceMs: 1000,
+    });
+
+    controller.setContent(content("final"));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(save).toHaveBeenCalledTimes(1);
+
+    controller.dispose();
+    firstSave.reject(new Error("network failure"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save.mock.calls[1][1]).toEqual({ keepalive: true });
+  });
 });
