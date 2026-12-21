@@ -6,17 +6,18 @@ The repository includes an authenticated document workspace with persistent docu
 
 ## Project status
 
-| Area                                     | Status                                                 |
-| ---------------------------------------- | ------------------------------------------------------ |
-| Next.js application shell and navigation | Implemented                                            |
-| Supabase client and server setup         | Implemented                                            |
-| Environment variable validation          | Implemented                                            |
-| Database schema and Row Level Security   | Implemented in migrations                              |
-| Authentication                           | Password sign-in and session refresh are implemented   |
-| Document CRUD                            | Create, list, open, rename, and delete are implemented |
-| Rich-text editor and autosave            | Implemented with Tiptap JSON persistence               |
-| Text and Markdown import                 | `.txt`, `.md`, and `.markdown` supported               |
+| Area                                     | Status                                                          |
+| ---------------------------------------- | --------------------------------------------------------------- |
+| Next.js application shell and navigation | Implemented                                                     |
+| Supabase client and server setup         | Implemented                                                     |
+| Environment variable validation          | Implemented                                                     |
+| Database schema and Row Level Security   | Implemented in migrations                                       |
+| Authentication                           | Password sign-in and session refresh are implemented            |
+| Document CRUD                            | Create, list, open, rename, and delete are implemented          |
+| Rich-text editor and autosave            | Implemented with Tiptap JSON persistence                        |
+| Text and Markdown import                 | `.txt`, `.md`, and `.markdown` supported                        |
 | Viewer/editor document sharing           | Implemented; lookup migration reported applied by project owner |
+| Realtime co-editing                      | Not implemented                                                 |
 
 Live Supabase connectivity requires credentials from a real Supabase project.
 
@@ -39,6 +40,20 @@ Live Supabase connectivity requires credentials from a real Supabase project.
 - One MiB maximum JSON request body and bounded Tiptap node count/depth
 
 Import supports `.txt`, `.md`, and `.markdown` files up to 2 MiB. The converted document must also fit the existing 1 MiB JSON API limit and Tiptap node validation. The project owner confirmed that `supabase/migrations/20261221123000_document_sharing_lookup.sql` was applied to the Supabase project; this audit could not independently verify deployment. Recipients need an existing CollabDocs account.
+
+## Verification
+
+The automated suite currently passes 52 tests. API route tests mock Supabase; they do not exercise live PostgreSQL Row Level Security or verify production behavior.
+
+The project owner reports the following manual checks with two separate accounts. They were not independently repeated during this audit:
+
+- Both accounts authenticated successfully.
+- A Viewer could access a shared document but could not edit or save it.
+- Promoting that user to Editor enabled editing and saving; the changes remained after refresh.
+- Revoking access prevented further document access.
+- TXT and Markdown imports worked.
+
+These reports do not establish production deployment or production smoke testing. Realtime co-editing is not implemented.
 
 ## Tech stack
 
@@ -153,7 +168,7 @@ public/                  Static public assets
 - API input is validated and errors use a consistent response shape.
 - Document API bodies are limited to 1 MiB; Tiptap documents are limited to 20,000 nodes and 100 levels of nesting.
 - Imported Markdown supports headings 1–3, paragraphs, bold, italic, lists, blockquotes, and inline code; raw HTML is treated as text.
-- Content autosave uses the session-scoped PATCH endpoint; this project has not run end-to-end RLS tests against multiple live users.
+- Content autosave uses the session-scoped PATCH endpoint. See [Verification](#verification) for the distinction between owner-reported manual checks and automated tests.
 
 ## Deployment
 

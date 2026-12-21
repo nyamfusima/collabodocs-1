@@ -59,14 +59,14 @@ Owners cannot share a document with themselves, and `(document_id, shared_with_u
 - Autosave waits one second after the latest edit, allows only one write in flight, then submits any newer content after that write completes. This ordering prevents stale requests from overwriting newer edits.
 - Pending content is flushed when the editor unmounts where feasible. Small same-origin requests use `keepalive`; larger payloads continue as normal requests during client-side navigation. A browser `beforeunload` warning protects pending edits during full page exits. Save confirmation appears only after the API confirms the write; errors remain visible and can be retried.
 - The request body is capped at 1 MiB while streaming and JSON nesting is bounded. The Tiptap JSON validator limits documents to 20,000 nodes and 100 levels of node nesting to bound pathological inputs.
-- Automated route tests mock the Supabase boundary; they do not prove live database RLS behaviour. No multi-user integration test has been performed.
+- Automated route tests mock the Supabase boundary; they do not prove live database RLS behaviour.
 
 ## Text and Markdown import
 
 - The dashboard validates `.txt`, `.md`, and `.markdown` file extensions and compatible MIME types where provided, rejects invalid UTF-8 and empty files, and caps source files at 2 MiB.
 - Import converts plain-text lines and a common Markdown subset to Tiptap JSON in the browser, validates the result with the document-content schema, then creates it through the existing authenticated `POST /api/documents` route.
 - The serialized JSON request must still fit the shared 1 MiB request-body cap. Raw HTML is retained as text; it is never interpreted as markup. Tables, fenced code blocks, links, and other advanced Markdown are not converted to rich-text nodes.
-- Import tests cover conversion and validation; the successful document-creation route test mocks Supabase and does not establish live persistence.
+- Import tests cover conversion and validation; the successful document-creation route test mocks Supabase and does not establish live persistence. The project owner reports that TXT and Markdown imports worked in manual testing; this audit did not repeat those checks.
 
 ## Document sharing
 
@@ -74,7 +74,13 @@ Owners cannot share a document with themselves, and `(document_id, shared_with_u
 - Authenticated APIs list collaborators, add by exact email, update permission, and revoke access. Every operation first verifies the target document is visible and owned by the caller; RLS independently enforces owner-only share writes.
 - `20261221123000_document_sharing_lookup.sql` adds `public.resolve_document_share_recipient`. It is `SECURITY DEFINER`, fixes `search_path`, checks `auth.uid()` is the document owner, returns at most one matching profile, and is executable only by `authenticated`. It does not expose `auth.users` or provide bulk enumeration.
 - Dashboard rows show the current user's role and, when RLS permits, the owner's profile name or email. The sharing dialog exposes current collaborators only to the owner.
-- The project owner confirmed the lookup migration was applied; this audit could not independently verify deployment. API tests mock Supabase and do not verify deployed PostgreSQL RLS or live multi-user behavior.
+- The project owner confirmed the lookup migration was applied; this audit could not independently verify deployment. API tests mock Supabase and do not verify deployed PostgreSQL RLS.
+
+## Verification notes
+
+- The project owner reports manual checks with two separate accounts: both authenticated; a Viewer could access a shared document but could not edit or save; promoting the Viewer to Editor allowed editing and saving; edits persisted after refresh; and revoking access prevented further access. These checks were not independently repeated during this audit.
+- Automated API tests mock Supabase and are not live database or end-to-end RLS tests. No production deployment or production smoke test is claimed.
+- Autosave persists document changes but does not provide realtime co-editing.
 
 ## Trade-offs
 

@@ -15,13 +15,17 @@ Living document describing how AI assistance is used on this project. Update it 
 
 ## Log
 
-| Phase                | What AI did                                                                                                           | Verification and limitations recorded                                                                             |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Foundation           | Scaffolded Next.js, tooling, schema + RLS migration, app shell, validation/permission helpers                         | Initial schema/RLS application was reported by the project owner; it was not independently verified in this audit |
-| Document management  | Added authenticated CRUD routes, dashboard, workspace title editing, Supabase password sign-in                        | User confirmed signing in; automated checks run; no live multi-user RLS test recorded                             |
-| Rich-text editor     | Added Tiptap toolbar, viewer read-only mode, validated JSON content, 1 MiB streamed request cap, serialized autosave  | Typecheck, lint, formatting, unit tests and production build run; no live editor/RLS browser test recorded        |
-| Text/Markdown import | Added `.txt`, `.md`, and `.markdown` picker, bounded conversion, validation, and authenticated document creation      | Typecheck, lint, formatting, 52 tests, and production build pass; no browser import test recorded                 |
-| Document sharing     | Added owner-only collaborator APIs and UI, exact-email RPC migration, role updates/revocation, dashboard owner labels | Project owner confirmed the migration was applied; this audit could not independently verify deployment. Route tests mock Supabase; live RLS/multi-user verification is not recorded |
+| Phase                | What AI did                                                                                                           | Verification and limitations recorded                                                                                                                             |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Foundation           | Scaffolded Next.js, tooling, schema + RLS migration, app shell, validation/permission helpers                         | Initial schema/RLS application was reported by the project owner; it was not independently verified in this audit                                                 |
+| Document management  | Added authenticated CRUD routes, dashboard, workspace title editing, Supabase password sign-in                        | Project owner reports successful sign-in with two accounts; not independently repeated during this audit                                                          |
+| Rich-text editor     | Added Tiptap toolbar, viewer read-only mode, validated JSON content, 1 MiB streamed request cap, serialized autosave  | Project owner reports Viewer restrictions, Editor edits/saves, refresh persistence, and revoked-access checks; API tests mock Supabase and do not verify live RLS |
+| Text/Markdown import | Added `.txt`, `.md`, and `.markdown` picker, bounded conversion, validation, and authenticated document creation      | 52 automated tests and production build pass; project owner reports TXT and Markdown imports worked manually                                                      |
+| Document sharing     | Added owner-only collaborator APIs and UI, exact-email RPC migration, role updates/revocation, dashboard owner labels | Project owner reports two-account access/role/revocation checks; lookup migration application was owner-confirmed but not independently verified                  |
+
+## Verification record
+
+The manual checks above are owner-reported and were not independently repeated during this audit. Automated API route tests mock Supabase; they are not live database, end-to-end RLS, or production tests. No production deployment or production smoke test is claimed. Realtime co-editing is not implemented.
 
 Issues AI caught in its own work during the foundation phase:
 
